@@ -41,6 +41,60 @@ const response = (request, status) => ({
   }),
 });
 describe('passive stale-onboarding login diagnostics', () => {
+  const endpoint = 'http://127.0.0.1:54321/functions/v1/auth-bootstrap';
+  it('retains only the matching pending 403 and discards it after the failure window', async () => {
+    const { page, observer } = harness();
+    observer.begin();
+    const req = { ...request(), url: () => endpoint };
+    const forbidden = response(req, 403);
+    page.emit('request', req);
+    page.emit('response', forbidden);
+    await observer.diagnoseFailure('synthetic_ci');
+    expect(reportBootstrapFailure).toHaveBeenCalledWith(
+      expect.objectContaining({ forbiddenResponse: forbidden, response: undefined }),
+    );
+    expect(req.postDataJSON).not.toHaveBeenCalled();
+    expect(forbidden.json).not.toHaveBeenCalled();
+    observer.begin();
+    page.emit('response', forbidden);
+    expect(observer.finish().forbiddenResponse).toBeUndefined();
+    observer.dispose();
+    expect(page.eventNames()).toEqual([]);
+  });
+  it.each([
+    'other origin',
+    'wrong method',
+    'other route',
+    'unobserved request',
+    'query',
+    'two requests',
+    'two responses',
+    'mixed status',
+  ])('refuses the body for %s', (scenario) => {
+    const { page, observer } = harness();
+    observer.begin();
+    const req = { ...request(), url: () => endpoint };
+    if (scenario === 'wrong method') req.method = () => 'GET';
+    if (scenario === 'other origin') req.url = () => endpoint.replace('127.0.0.1', 'localhost');
+    if (scenario === 'other route') req.url = () => endpoint + '/other';
+    if (scenario === 'query') req.url = () => endpoint + '?private';
+    page.emit('request', req);
+    if (scenario === 'two requests') page.emit('request', { ...req });
+    const denied = response(scenario === 'unobserved request' ? { ...req } : req, 403);
+    page.emit('response', denied);
+    if (scenario === 'two responses') page.emit('response', denied);
+    const failed = response(req, 500);
+    if (scenario === 'mixed status') page.emit('response', failed);
+    const snapshot = observer.finish();
+    if (['query', 'two requests', 'two responses', 'mixed status'].includes(scenario))
+      expect(snapshot.forbiddenResponse).toBeNull();
+    else expect(snapshot.forbiddenResponse).toBeUndefined();
+    if (scenario === 'mixed status') {
+      expect(snapshot.response).toBe(failed);
+      expect(snapshot.uniqueBootstrap500).toBe(false);
+    }
+    observer.dispose();
+  });
   it('captures only the first bootstrap server error and freezes observations before diagnostics', async () => {
     const { page, lines, observer } = harness();
     observer.begin();

@@ -44,6 +44,7 @@ export function observeOnboardingLogin(page, report, apiUrl, trace, localStaleTa
   let requests = new WeakMap();
   let observations;
   let bootstrapResponse;
+  let forbiddenResponse;
   let bootstrapRequests;
   let bootstrapResponses;
   let sawBootstrap500;
@@ -80,6 +81,7 @@ export function observeOnboardingLogin(page, report, apiUrl, trace, localStaleTa
     if (stage === stages[1]) {
       bootstrapResponses++;
       const status = value.status();
+      if (status === 403 && !forbiddenResponse) forbiddenResponse = value;
       if (status === 500) sawBootstrap500 = true;
       if (status >= 500 && status < 600 && !bootstrapResponse) bootstrapResponse = value;
     }
@@ -98,6 +100,7 @@ export function observeOnboardingLogin(page, report, apiUrl, trace, localStaleTa
         /* Missing trace remains unknown. */
       }
       bootstrapResponse = undefined;
+      forbiddenResponse = undefined;
       bootstrapRequests = 0;
       bootstrapResponses = 0;
       sawBootstrap500 = false;
@@ -122,16 +125,20 @@ export function observeOnboardingLogin(page, report, apiUrl, trace, localStaleTa
     finish() {
       if (!active) return;
       const snapshot = { response: bootstrapResponse, since };
-      if (sawBootstrap500) {
-        snapshot.uniqueBootstrap500 = false;
+      if (sawBootstrap500 || forbiddenResponse) {
+        let unique = false;
         try {
-          snapshot.uniqueBootstrap500 =
+          unique =
             bootstrapRequests === 1 &&
             bootstrapResponses === 1 &&
-            bootstrapResponse.request().url() === `${apiOrigin}/functions/v1/auth-bootstrap`;
+            (forbiddenResponse ?? bootstrapResponse).request().url() ===
+              `${apiOrigin}/functions/v1/auth-bootstrap`;
         } catch {
           // Preserve unknown when the exact response cannot be bound.
         }
+        if (sawBootstrap500) snapshot.uniqueBootstrap500 = unique;
+        // Null means a 403 was observed but its body is ineligible for classification.
+        if (forbiddenResponse) snapshot.forbiddenResponse = unique ? forbiddenResponse : null;
       }
       if (trace) {
         snapshot.traceDetail = 'bootstrap-trace-unknown';
@@ -156,6 +163,7 @@ export function observeOnboardingLogin(page, report, apiUrl, trace, localStaleTa
       }
       observations = undefined;
       bootstrapResponse = undefined;
+      forbiddenResponse = undefined;
       return snapshot;
     },
     dispose() {
@@ -167,6 +175,7 @@ export function observeOnboardingLogin(page, report, apiUrl, trace, localStaleTa
       active = false;
       observations = undefined;
       bootstrapResponse = undefined;
+      forbiddenResponse = undefined;
       requests = new WeakMap();
       page.off('request', request);
       page.off('response', response);
