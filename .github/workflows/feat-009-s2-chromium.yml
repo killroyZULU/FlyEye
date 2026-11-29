@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   chromium:
-    if: github.repository == 'killroyZULU/FlyEye' && github.event.before == '8e13da317dfff3321ad111bb47c703266b395957' && !github.event.forced && !github.event.deleted && github.run_attempt == 1
+    if: github.repository == 'killroyZULU/FlyEye' && github.event.before == '3572b1f9281e32fdd7b856db603cea80590cff3a' && !github.event.forced && !github.event.deleted && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -24,6 +24,9 @@ jobs:
       - name: Record fresh runner baseline
         id: baseline
         run: node scripts/fixtures/credential-runner-inventory.mjs before
+      - name: Check public Storage manifests for Linux amd64
+        timeout-minutes: 1
+        run: node scripts/fixtures/credential-checkpoint-manifest.mjs
       - name: Acquire pinned local Storage image
         timeout-minutes: 4
         run: node scripts/fixtures/credential-checkpoint-pull.mjs

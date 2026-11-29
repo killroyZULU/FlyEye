@@ -67,6 +67,8 @@ For AC01/04/05/08/09/10, the [optional-license database proof](../../../supabase
 
 On local Chromium with PostgreSQL 17.5 (PGlite) and simulated Auth and Storage, FI submission succeeded before the listener rejected the third document at the instructor refresh. With two individually verified reloads, the pending FI record survived refresh, both private images rendered with matching digests, and the GI PDF downloaded with the expected digest and private attachment headers. Removing instructor applicability preserved the pending row and event history. The database, browser and listener closed. The pinned-provider instructor flow, final sink check and accepted staging upload verification remain open.
 
+[Run 46212417093](https://github.com/killroyZULU/FlyEye/actions/runs/46212417093) at `3572b1f` stopped while acquiring the pinned Storage image (unknown category, exit 1). The stack and browser never started, so this revision has no pinned-provider instructor or final email-sink result. Final container, volume and network inventory matched the baseline.
+
 ## Shared session verification plan
 
 The [selected policy](../08_SECURITY_REQUIREMENTS.md#selected-session-policy)
