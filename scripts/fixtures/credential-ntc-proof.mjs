@@ -202,7 +202,8 @@ export async function proveNtc({
   assert.equal((await (await send(command, 200)).json()).id, id);
   await send({ ...command, expiryDate: '2024-01-01' }, 409);
   await send({ ...command, operationId: randomUUID() }, 409);
-  await send(intent, 409);
+  assert.deepEqual(await (await send(intent, 200)).json(), { ntcCompleteness: 'not_yet_obtained' });
+  await send({ ...intent, operationId: randomUUID() }, 409);
   assert.deepEqual(snapshot(), pending);
   mark('ntc-private-preview');
   const image = page.locator('img[alt="Submitted synthetic supporting evidence"]');
@@ -249,6 +250,7 @@ export async function proveNtc({
   await page.getByText(pendingLabel, { exact: true }).waitFor();
   assert.equal(await page.getByText(declaredText, { exact: true }).count(), 0);
   await send({ ...intent, operationId: randomUUID() }, 409);
+  assert.deepEqual(await (await send(intent, 200)).json(), { ntcCompleteness: 'not_yet_obtained' });
   assert.deepEqual(snapshot(), approved);
   assert.deepEqual(
     approved.versions.filter((v) => v.category !== 'ntc'),

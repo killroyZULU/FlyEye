@@ -40,6 +40,40 @@ end; $$;
 create trigger ntc_audit_failure before insert on credential_private.events
   for each row execute function pg_temp.fail_ntc_audit();
 
+savepoint declaration_replay;
+do $replay$
+declare
+  kind text; state text; outcome jsonb; v int := 10;
+  intent jsonb; details jsonb; before_replay jsonb;
+begin
+  foreach kind in array array['ntc','elp'] loop
+    intent := jsonb_build_object('operationId',pg_temp.ntc_id(100+v));
+    perform pg_temp.check_ntc(pg_temp.ntc_command('declare_'||kind,null,intent)->>(kind||'Completeness')='not_yet_obtained','new declaration');
+    details := jsonb_build_object('category',kind,'operationId',pg_temp.ntc_id(200+v),
+      'issueDate','2020-01-01','expiryDate','2022-01-01','noExpiry',false,
+      'digest','b75368e414a64c223ffb18fef090a45ff203704613e11bdb922757ac5b00ee06');
+    if kind='elp' then details := details||'{"elpLevel":4}'::jsonb; end if;
+    perform pg_temp.check_ntc(pg_temp.ntc_command('commit',v,details)->>'state'='pending','pending credential');
+    foreach state in array array['pending','approved'] loop
+      if state='approved' then update credential_private.versions set state='approved' where id=pg_temp.ntc_id(v); end if;
+      select jsonb_build_array(to_jsonb(d),to_jsonb(ver),to_jsonb(w),
+        (select count(*) from credential_private.events)) into strict before_replay
+        from credential_private.declarations d, credential_private.versions ver, credential_private.session_windows w
+        where d.operation_id=(intent->>'operationId')::uuid and ver.id=pg_temp.ntc_id(v) and w.session_id=pg_temp.ntc_id(5);
+      outcome := pg_temp.ntc_command('declare_'||kind,null,intent);
+      perform pg_temp.check_ntc(outcome->>'replayed'='true' and outcome->>(kind||'Completeness')='not_yet_obtained','original acknowledgement');
+      perform pg_temp.check_ntc(pg_temp.ntc_command('status',null,'{}')->>(kind||'Completeness')=state,'current state preserved');
+      perform pg_temp.check_ntc(pg_temp.ntc_command('declare_'||kind,null,jsonb_build_object('operationId',gen_random_uuid()))->>'conflict'='true','new intent conflicts');
+      perform pg_temp.check_ntc((select before_replay=jsonb_build_array(to_jsonb(d),to_jsonb(ver),to_jsonb(w),
+        (select count(*) from credential_private.events))
+        from credential_private.declarations d, credential_private.versions ver, credential_private.session_windows w
+        where d.operation_id=(intent->>'operationId')::uuid and ver.id=pg_temp.ntc_id(v) and w.session_id=pg_temp.ntc_id(5)),'no duplicate event or changed receipt, credential or session activity');
+    end loop;
+    v := v+1;
+  end loop;
+end; $replay$;
+rollback to declaration_replay;
+
 do $proof$
 declare
   declaration jsonb := jsonb_build_object('operationId',pg_temp.ntc_id(20));

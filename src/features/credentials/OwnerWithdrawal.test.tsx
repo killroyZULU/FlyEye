@@ -13,7 +13,7 @@ const approved = {
   expiryDate: '2028-12-31',
 };
 const pending = { ...approved, id: crypto.randomUUID(), state: 'pending', licenseNumber: 'B' };
-function setup(level = 'aal2') {
+function setup(level = 'aal2', initialVersions = [approved, pending]) {
   const validUntil = new Date(Date.now() + 60000).toISOString();
   const gateway = {
     status: vi
@@ -21,7 +21,7 @@ function setup(level = 'aal2') {
       .mockResolvedValueOnce({
         ntcCompleteness: 'undeclared',
         elpCompleteness: 'undeclared',
-        versions: [approved, pending],
+        versions: initialVersions,
         validUntil,
       })
       .mockResolvedValue({
@@ -49,6 +49,22 @@ function setup(level = 'aal2') {
   return gateway;
 }
 describe('My Credentials withdrawal', () => {
+  it.each([
+    [[], true, false],
+    [[pending], true, true],
+    [[approved, pending], false, true],
+  ] as const)(
+    'distinguishes missing approval from a pending proposal (%#)',
+    async (versions, missing, proposed) => {
+      setup('aal2', [...versions]);
+      await screen.findByLabelText('License number');
+      expect(
+        Boolean(screen.queryByText('Mother license required — no approved license on file.')),
+      ).toBe(missing);
+      expect(Boolean(screen.queryByText(/Pending — SPL B/))).toBe(proposed);
+      expect(Boolean(screen.queryByText(/Current approved — SPL A/))).toBe(!missing);
+    },
+  );
   it('targets the displayed pending version and refreshes the approved row and expiry', async () => {
     const gateway = setup();
     fireEvent.click(await screen.findByRole('button', { name: 'Withdraw pending submission' }));

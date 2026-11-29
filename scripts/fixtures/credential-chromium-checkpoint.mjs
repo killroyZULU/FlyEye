@@ -10,14 +10,15 @@ import { observeDevToolsFailure } from './credential-password-devtools.mjs';
 import { withProofStorage } from './credential-proof-storage.mjs';
 import { syntheticSample } from '../../src/features/credentials/owner-gateway.ts';
 
-export function authorizedMetadata(result, school, member) {
+export function authorizedMetadata(result, school, member, expectedApplicability = 'trainee') {
   return (
     result?.decision === 'credential_workspace' &&
     result.organizationId === school &&
     result.hasMore === false &&
     result.members?.length === 1 &&
     result.members[0].membershipId === member &&
-    result.members[0].applicability === 'trainee'
+    (expectedApplicability === 'trainee' || expectedApplicability === 'both') &&
+    result.members[0].applicability === expectedApplicability
   );
 }
 // Correlate by Playwright Request identity. Observe only the checkpoint's first password POST.
@@ -218,7 +219,7 @@ export async function checkpoint({
       );
     const initial = approved();
     assert.ok(initial);
-    async function login(page) {
+    async function login(page, expectedApplicability) {
       mark('browser-password');
       const mail = page.getByLabel('Email address');
       const pass = page.getByLabel('Password', { exact: true });
@@ -264,7 +265,7 @@ export async function checkpoint({
       const response = await metadata;
       requireStatus(response.status(), 200);
       mark('metadata-school-owner');
-      assert.ok(authorizedMetadata(await response.json(), school, member));
+      assert.ok(authorizedMetadata(await response.json(), school, member, expectedApplicability));
       mark('first-owner-metadata-passed');
     }
     const replacementProof = replacement
@@ -319,9 +320,25 @@ export async function checkpoint({
                   reloadAndLogin,
                   setApplicability(kind) {
                     assert(['both', 'instructor', 'trainee'].includes(kind));
+                    const fiHistory = () =>
+                      sql(`select jsonb_build_array(to_jsonb(v),
+                        (select jsonb_agg(to_jsonb(e) order by e.id) from credential_private.events e
+                         where e.organization_id=v.organization_id and e.version_id=v.id))::text
+                        from credential_private.versions v where v.organization_id='${school}'
+                        and v.membership_id='${member}' and v.category='fi' and v.state='pending'`);
+                    const before = kind === 'trainee' ? fiHistory() : null;
+                    if (before !== null) {
+                      const [, events] = JSON.parse(before);
+                      assert.ok(
+                        events?.some(
+                          (event) => event.event === 'submitted' && event.actor_id === actor,
+                        ),
+                      );
+                    }
                     sql(
                       `update public.organization_member_profiles set credential_applicability='${kind}' where organization_id='${school}' and membership_id='${member}'`,
                     );
+                    if (kind === 'trainee') assert.ok(before && fiHistory() === before);
                   },
                 });
                 mark('instructor-evidence-passed');

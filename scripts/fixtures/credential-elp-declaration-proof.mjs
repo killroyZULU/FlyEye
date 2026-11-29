@@ -77,6 +77,7 @@ export async function proveElp({
       }),
     );
     assert.equal(response.status, status);
+    return response;
   };
   const before = snapshot();
   assert.deepEqual(before.declarations, []);
@@ -172,7 +173,8 @@ export async function proveElp({
     pending.versions.filter((v) => v.id !== pendingId),
     after.versions,
   );
-  await send(intent, 409);
+  assert.deepEqual(await (await send(intent, 200)).json(), { elpCompleteness: 'not_yet_obtained' });
+  await send({ ...intent, operationId: randomUUID() }, 409);
   assert.deepEqual(snapshot(), pending);
   mark('elp-declaration-approved');
   await seedApprovedElp();
@@ -194,6 +196,7 @@ export async function proveElp({
   assert.equal(await page.getByRole('button', { name: declareButton }).count(), 0);
   assert.equal(await page.getByText(declaredLabel, { exact: true }).count(), 0);
   await send({ operationId: randomUUID() }, 409);
+  assert.deepEqual(await (await send(intent, 200)).json(), { elpCompleteness: 'not_yet_obtained' });
   applicability('both');
   await send(intent, 403);
   await refresh('approved');

@@ -38,16 +38,20 @@ export function OwnerCompleteness({
   busy: boolean;
   onDeclare: (category: 'elp' | 'ntc') => void;
 }) {
-  if (!page || category === 'mother_license') return null;
+  if (!page) return null;
   if (category === 'fi' || category === 'gi') {
     if (!page.instructorApplicable) return <p>Not currently required</p>;
     return page.versions.some((v) => v.category === category) ? null : (
       <p>Optional — Not provided</p>
     );
   }
-  if (category === 'medical') {
+  if (category === 'medical' || category === 'mother_license') {
     return page.versions.some((v) => v.category === category && v.state === 'approved') ? null : (
-      <p>Medical certificate required — no approved certificate on file.</p>
+      <p>
+        {category === 'medical'
+          ? 'Medical certificate required — no approved certificate on file.'
+          : 'Mother license required — no approved license on file.'}
+      </p>
     );
   }
   return (

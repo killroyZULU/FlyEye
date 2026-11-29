@@ -388,4 +388,83 @@ describe('local owner command boundary', () => {
     expect(response.status).toBe(403);
     expect(calls.at(-1)).toMatch(/credential_request_guard$/);
   });
+  it.each([
+    ['before expiry', 999, 'window', 200],
+    ['at expiry', 1000, 'window', 403],
+    ['after expiry', 1001, 'window', 403],
+    ['invalid deadline', 0, 'malformed', 503],
+    ['deadline beyond token expiry', 0, 'overlong', 403],
+  ] as const)('checks the deadline at file release: %s', async (_, elapsed, mode, status) => {
+    const started = 1_800_000_000_000;
+    const until =
+      mode === 'malformed'
+        ? 'invalid'
+        : new Date(mode === 'overlong' ? 2_000_000_001_000 : started + 1000).toISOString();
+    const bytes = Uint8Array.from(atob(form.file), (c) => c.charCodeAt(0));
+    const meta = {
+      key: 'synthetic/front.png',
+      digest: 'b75368e414a64c223ffb18fef090a45ff203704613e11bdb922757ac5b00ee06',
+    };
+    const actions: string[] = [];
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(started);
+    try {
+      vi.stubGlobal('fetch', (input: URL | Request | string, init: RequestInit = {}) => {
+        const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+        if (path.endsWith('/user')) return Response.json({ id: actor });
+        if (path.endsWith('/credential_request_guard')) return Response.json(true);
+        if (path.startsWith('/storage/v1/object/')) return new Response(bytes);
+        if (path.endsWith('/credential_owner_submission')) {
+          if (typeof init.body !== 'string') throw new Error('Expected RPC body');
+          const body: unknown = JSON.parse(init.body);
+          if (
+            !body ||
+            typeof body !== 'object' ||
+            !('p_action' in body) ||
+            typeof body.p_action !== 'string'
+          )
+            throw new Error('Expected RPC action');
+          const action = body.p_action;
+          actions.push(action);
+          if (action === 'locate') return Response.json(meta);
+          if (action === 'serve') {
+            vi.setSystemTime(started + elapsed);
+            return Response.json({ ...meta, validUntil: until });
+          }
+        }
+        throw new Error('Unexpected fixture route');
+      });
+      const handler = credentialOwnerHandler({
+        supabaseUrl: 'http://127.0.0.1:58321',
+        supabaseServiceRoleKey: 'synthetic-service',
+        supabasePublishableKey: 'synthetic-public',
+        allowedOrigin: origin,
+      });
+      const response = await handler(
+        new Request(origin, {
+          method: 'POST',
+          headers: {
+            Origin: origin,
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + token(['password', 'totp']),
+          },
+          body: JSON.stringify({
+            organizationId: actor,
+            membershipId: session,
+            versionId: actor,
+            action: 'evidence',
+          }),
+        }),
+      );
+      expect(actions).toEqual(['locate', 'serve']);
+      expect(response.status).toBe(status);
+      if (status === 200) expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+      else {
+        expect(response.headers.has('X-Credential-Until')).toBe(false);
+        expect(await response.json()).toBeNull();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

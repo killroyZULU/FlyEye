@@ -345,6 +345,14 @@ describe('focused hosted checkpoint', () => {
       expect(authorizedMetadata({ ...response, ...patch }, 'school', 'owner')).toBe(false);
     }
   });
+  it('requires the fixture-selected applicability on the instructor refresh', () => {
+    const dual = { ...response, members: [{ ...member, applicability: 'both' }] };
+    expect(authorizedMetadata(dual, 'school', 'owner', 'both')).toBe(true);
+    expect(authorizedMetadata(dual, 'school', 'owner')).toBe(false);
+    expect(authorizedMetadata(response, 'school', 'owner', 'both')).toBe(false);
+    expect(authorizedMetadata(dual, 'other', 'owner', 'both')).toBe(false);
+    expect(authorizedMetadata(dual, 'school', 'other', 'both')).toBe(false);
+  });
   it('only publishes fixed phase, failure and cleanup messages', () => {
     for (const line of [
       'Checkpoint: browser-password-passed',

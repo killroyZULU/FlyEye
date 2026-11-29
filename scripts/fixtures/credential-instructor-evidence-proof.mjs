@@ -60,7 +60,7 @@ export async function proveInstructorEvidence({ page, setApplicability, reloadAn
   const first = (await submission.json()).id;
   const pending = 'Pending — Flight instructor license · 2024-01-04 · 2026-05-03';
   await page.getByText(pending, { exact: true }).waitFor();
-  await reloadAndLogin();
+  await reloadAndLogin('both');
   await choose('fi');
   await page.getByText(pending, { exact: true }).waitFor();
   for (const [slot, sample] of [jpeg, png].entries()) {

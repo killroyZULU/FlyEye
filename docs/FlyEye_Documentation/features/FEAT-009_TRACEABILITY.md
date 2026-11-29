@@ -69,6 +69,10 @@ On local Chromium with PostgreSQL 17.5 (PGlite) and simulated Auth and Storage, 
 
 [Run 46212417093](https://github.com/killroyZULU/FlyEye/actions/runs/46212417093) at `3572b1f` stopped while acquiring the pinned Storage image (unknown category, exit 1). The stack and browser never started, so this revision has no pinned-provider instructor or final email-sink result. Final container, volume and network inventory matched the baseline.
 
+[Run 46212710232](https://github.com/killroyZULU/FlyEye/actions/runs/46212710232) at `1b08298` acquired pinned Storage, passed the medical lifecycle and reached the FI refresh. Password sign-in, MFA and the metadata HTTP 200 passed. The fixture then required trainee applicability after setting the owner to dual applicability. It stopped at the metadata assertion without recording the response fields. FI preview, GI download and the final sink check were unreached. Teardown restored the runner baseline.
+
+Local Chromium with the migrated workspace RPC, synthetic session and simulated Storage accepted the exact dual-applicability metadata on FI refresh. Both private images and the GI attachment matched their digests. Removing instructor applicability preserved the pending row and event history. The [access tests](../../../supabase/tests/feat_009_credential_access_test.sql) exercised missing, idle and absolute windows and post-audit rollback. [Handler tests](../../../supabase/functions/credential-owner/handler.test.ts) withheld file bytes at deadline. The [declaration replay tests](../../../supabase/tests/feat_009_ntc_transitions_test.sql) returned the original acknowledgement after ELP or NTC became pending or approved, preserving the effective record and audit. The SQL checks ran on in-memory PostgreSQL with synthetic prerequisites. Exact-revision pinned-provider and hosted AC04 acceptance remain open.
+
 ## Shared session verification plan
 
 The [selected policy](../08_SECURITY_REQUIREMENTS.md#selected-session-policy)

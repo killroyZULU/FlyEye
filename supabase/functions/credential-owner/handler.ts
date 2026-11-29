@@ -145,7 +145,7 @@ const resultSchema = z
     replayed: z.boolean().optional(),
     conflict: z.boolean().optional(),
     digest: z.string().optional(),
-    validUntil: z.string().optional(),
+    validUntil: z.iso.datetime({ offset: true }).optional(),
   })
   .passthrough()
   .nullable();
@@ -237,9 +237,13 @@ export function credentialOwnerHandler(config: Config) {
         const bytes = await verifiedBytes(file.data, result);
         if (!bytes) return reply(503);
         const mime = result.mime ?? 'image/png';
-        if (!(await verify())) return await denied();
+        const verifiedActor = await verify();
+        if (!verifiedActor) return await denied();
         const served = await call('serve', data.versionId, selection);
         if (served?.key !== result.key || served.digest !== result.digest || !served.validUntil)
+          return await denied();
+        const until = Date.parse(served.validUntil);
+        if (!(Date.now() < until && until <= verifiedActor.p_token_exp * 1000))
           return await denied();
         return new Response(bytes, {
           headers: {

@@ -168,12 +168,12 @@ export async function proveOwnerBrowser({
     }
     await page.addScriptTag({ content: bundle });
     mark('mount-panel');
-    async function mountLogin() {
+    async function mountLogin(expectedApplicability = 'trainee') {
       await page.evaluate(
         (args) => globalThis.Proof.mount(...args),
         [status.API_URL, status.ANON_KEY, school, member],
       );
-      await login(page, mark);
+      await login(page, expectedApplicability);
     }
     if (login) await mountLogin();
     else
@@ -223,10 +223,10 @@ export async function proveOwnerBrowser({
     await page.getByText(/Pending — PPL 001-SYN/).waitFor();
     await page.getByText(/Current approved — SPL previous/).waitFor();
     if (categoryProof) {
-      await categoryProof(page, async () => {
+      await categoryProof(page, async (expectedApplicability) => {
         checkpointPage.verifyNavigation(await page.reload(), true);
         await page.addScriptTag({ content: bundle });
-        await mountLogin();
+        await mountLogin(expectedApplicability);
         await page.getByRole('heading', { name: 'My Credentials' }).waitFor();
       });
       return;
