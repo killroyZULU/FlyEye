@@ -64,6 +64,7 @@ export async function proveOwnerBrowser({
   login,
   replacementProof,
   categoryProof,
+  maxReloads,
   bundle,
   mark,
 }) {
@@ -99,7 +100,7 @@ export async function proveOwnerBrowser({
   try {
     if (login) {
       mark('bind-loopback-page');
-      checkpointPage = await openCheckpointPage(origin);
+      checkpointPage = await openCheckpointPage(origin, maxReloads);
     }
     const page = await browser.newPage({ serviceWorkers: 'block' });
     const seen = [];

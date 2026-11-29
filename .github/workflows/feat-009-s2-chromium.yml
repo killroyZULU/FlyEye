@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   chromium:
-    if: github.repository == 'killroyZULU/FlyEye' && github.event.before == 'b542a4eab4e725af8ef10c58eb0c1c22eb181b3e' && !github.event.forced && !github.event.deleted && github.run_attempt == 1
+    if: github.repository == 'killroyZULU/FlyEye' && github.event.before == '8e13da317dfff3321ad111bb47c703266b395957' && !github.event.forced && !github.event.deleted && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -40,7 +40,7 @@ jobs:
       - name: Prepare pinned runner-local stack
         timeout-minutes: 14
         run: node scripts/no-send-cli/build-linux.mjs --ci
-      - name: Verify medical withdrawal and competing replacements in Chromium
+      - name: Verify medical lifecycle and instructor evidence in Chromium
         timeout-minutes: 10
         shell: bash
         run: |

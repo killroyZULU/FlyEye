@@ -6,9 +6,11 @@ const host = '127.0.0.1';
 const port = 58329;
 const authority = host + ':' + port;
 
-export async function openCheckpointPage(origin) {
+export async function openCheckpointPage(origin, maxReloads = 1) {
   assert.equal(origin, 'http://' + authority);
+  assert.ok(maxReloads === 1 || maxReloads === 2);
   let documents = 0;
+  let verifiedDocuments = 0;
   const server = createServer((request, response) => {
     if (request.headers.host !== authority || request.method !== 'GET' || request.url !== '/') {
       response.writeHead(403, { Connection: 'close' }).end();
@@ -29,7 +31,10 @@ export async function openCheckpointPage(origin) {
     verifyNavigation(response, reloaded = false) {
       assert.equal(response?.url(), origin + '/');
       assert.equal(response.status(), 200);
-      assert.equal(documents, reloaded ? 2 : 1);
+      assert.equal(reloaded, verifiedDocuments > 0);
+      assert.ok(documents <= 1 + maxReloads);
+      assert.equal(documents, verifiedDocuments + 1);
+      verifiedDocuments = documents;
     },
     async close() {
       await new Promise((resolve, reject) => {

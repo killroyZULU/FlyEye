@@ -61,6 +61,37 @@ describe('runner-local checkpoint page', () => {
     }
     await expect(visit('/')).rejects.toMatchObject({ code: 'ECONNREFUSED' });
   });
+  it('requires one new owned document per refresh of the combined medical and instructor flow', async () => {
+    const listener = await openCheckpointPage(origin, 2);
+    const navigation = { url: () => origin + '/', status: () => 200 };
+    try {
+      await visit('/');
+      expect(() => listener.verifyNavigation(navigation, true)).toThrow();
+      listener.verifyNavigation(navigation);
+      for (let reload = 0; reload < 2; reload++) {
+        await visit('/');
+        listener.verifyNavigation(navigation, true);
+        expect(() => listener.verifyNavigation(navigation, true)).toThrow();
+      }
+      await visit('/');
+      expect(() => listener.verifyNavigation(navigation, true)).toThrow();
+    } finally {
+      await listener.close();
+    }
+  });
+  it('rejects an extra document between verified navigations', async () => {
+    const listener = await openCheckpointPage(origin, 2);
+    const navigation = { url: () => origin + '/', status: () => 200 };
+    try {
+      await visit('/');
+      listener.verifyNavigation(navigation);
+      await visit('/');
+      await visit('/');
+      expect(() => listener.verifyNavigation(navigation, true)).toThrow();
+    } finally {
+      await listener.close();
+    }
+  });
   it.each(['verified', 'failed'])('publishes only the fixed %s shutdown line', (result) => {
     const line = 'Checkpoint page listener shutdown ' + result + '.';
     expect(publicLine(line)).toBe(line);

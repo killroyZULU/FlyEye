@@ -289,6 +289,7 @@ export async function checkpoint({
       bundle,
       mark,
       replacementProof,
+      maxReloads: medicalLifecycle ? 2 : 1,
       categoryProof: medical
         ? (page, reloadAndLogin) =>
             (medicalLifecycle
