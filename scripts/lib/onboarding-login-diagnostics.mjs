@@ -44,6 +44,9 @@ export function observeOnboardingLogin(page, report, apiUrl, trace, localStaleTa
   let requests = new WeakMap();
   let observations;
   let bootstrapResponse;
+  let bootstrapRequests;
+  let bootstrapResponses;
+  let sawBootstrap500;
   let since;
   let diagnosed = false;
   function request(request) {
@@ -51,6 +54,7 @@ export function observeOnboardingLogin(page, report, apiUrl, trace, localStaleTa
     const stage = requestStage(request, apiOrigin);
     if (!stage) return;
     if (stage === stages[1]) {
+      bootstrapRequests++;
       try {
         trace?.request(request);
       } catch {
@@ -73,8 +77,12 @@ export function observeOnboardingLogin(page, report, apiUrl, trace, localStaleTa
     if (!active) return;
     const stage = requests.get(value.request());
     if (stage) observations.get(stage).outcomes.add(responseCategory(value.status()));
-    if (stage === stages[1] && value.status() >= 500 && value.status() < 600 && !bootstrapResponse)
-      bootstrapResponse = value;
+    if (stage === stages[1]) {
+      bootstrapResponses++;
+      const status = value.status();
+      if (status === 500) sawBootstrap500 = true;
+      if (status >= 500 && status < 600 && !bootstrapResponse) bootstrapResponse = value;
+    }
   };
   const failed = (request) => settled(request, 'transport-failed');
   const finished = (request) => settled(request, 'request-finished');
@@ -90,6 +98,9 @@ export function observeOnboardingLogin(page, report, apiUrl, trace, localStaleTa
         /* Missing trace remains unknown. */
       }
       bootstrapResponse = undefined;
+      bootstrapRequests = 0;
+      bootstrapResponses = 0;
+      sawBootstrap500 = false;
       since = new Date().toISOString();
       diagnosed = false;
       requests = new WeakMap();
@@ -111,6 +122,17 @@ export function observeOnboardingLogin(page, report, apiUrl, trace, localStaleTa
     finish() {
       if (!active) return;
       const snapshot = { response: bootstrapResponse, since };
+      if (sawBootstrap500) {
+        snapshot.uniqueBootstrap500 = false;
+        try {
+          snapshot.uniqueBootstrap500 =
+            bootstrapRequests === 1 &&
+            bootstrapResponses === 1 &&
+            bootstrapResponse.request().url() === `${apiOrigin}/functions/v1/auth-bootstrap`;
+        } catch {
+          // Preserve unknown when the exact response cannot be bound.
+        }
+      }
       if (trace) {
         snapshot.traceDetail = 'bootstrap-trace-unknown';
         try {

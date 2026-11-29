@@ -14,7 +14,7 @@ const applicationCodes = new Map([
 
 // Read only an already received error response. No new request or retry.
 async function responseDetails(response) {
-  if (!response) return ['bootstrap-response-missing'];
+  if (!response) return { details: ['bootstrap-response-missing'] };
   let timer;
   try {
     const body = await Promise.race([
@@ -24,19 +24,29 @@ async function responseDetails(response) {
       }),
     ]);
     // Playwright returns a complete buffer; bound parsing, not browser buffering.
-    if (body.byteLength > 8192) return ['bootstrap-response-oversize'];
+    if (body.byteLength > 8192) return { details: ['bootstrap-response-oversize'] };
     const payload = JSON.parse(body.toString('utf8'));
     const application = applicationCodes.get(payload?.error?.code);
-    if (application) return [application];
-    return gatewayResponseDetails(
-      { headers: { get: (name) => response.headers()[name] } },
-      payload,
-    );
+    // The handler wraps errors under "error". A top-level provider-style envelope
+    // can conflict with its trace, but cannot prove which upstream produced the 500.
+    const providerEnvelope =
+      typeof payload?.code === 'string' || typeof payload?.message === 'string';
+    const details = application
+      ? [application]
+      : gatewayResponseDetails({ headers: { get: (name) => response.headers()[name] } }, payload);
+    return { details, providerEnvelope, application };
   } catch {
-    return ['bootstrap-response-unreadable'];
+    return { details: ['bootstrap-response-unreadable'] };
   } finally {
     clearTimeout(timer);
   }
+}
+
+function bootstrap500Source(unique, trace, response) {
+  if (unique !== true || response?.providerEnvelope) return 'unknown';
+  if (trace === 'bootstrap-trace-handler-500') return 'handler-returned-500';
+  if (trace === 'bootstrap-trace-handler-threw' && !response?.application) return 'handler-threw';
+  return 'unknown';
 }
 
 export async function reportBootstrapFailure({
@@ -45,6 +55,7 @@ export async function reportBootstrapFailure({
   projectId,
   report,
   traceDetail,
+  uniqueBootstrap500,
   localStaleTarget,
   ci = process.env.CI,
   githubActions = process.env.GITHUB_ACTIONS,
@@ -62,9 +73,16 @@ export async function reportBootstrapFailure({
   };
   if (traceDetail !== undefined || !inCi)
     emit('bootstrap-trace', traceDetail ?? 'bootstrap-trace-unknown');
+  const evidenceResponse = inCi ? await responseDetails(response) : undefined;
+  if (uniqueBootstrap500 !== undefined) {
+    emit(
+      'bootstrap-500-source',
+      bootstrap500Source(uniqueBootstrap500, traceDetail, evidenceResponse),
+    );
+  }
   // Local approval covers only the private fixture trace, not provider-log collection.
   if (!inCi) return;
-  for (const detail of await responseDetails(response)) emit('bootstrap-response', detail);
+  for (const detail of evidenceResponse.details) emit('bootstrap-response', detail);
   let evidence;
   try {
     evidence = collect({ projectId, since, ci, githubActions });

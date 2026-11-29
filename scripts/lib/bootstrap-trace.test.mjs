@@ -65,31 +65,29 @@ function observed(handler, overrides = {}) {
 }
 
 describe('passive worker bootstrap trace', () => {
-  it.each([200, 401, 409, 500, 503])(
-    'preserves the original promise, request and response for %s',
-    async (status) => {
-      const request = workerRequest();
-      const response = new Response('synthetic-private-body', { status });
-      const promise = Promise.resolve(response);
-      const original = vi.fn(() => promise);
-      const trace = observed(original);
-      expect(trace.handler(request)).toBe(promise);
-      expect(original).toHaveBeenCalledExactlyOnceWith(request);
-      expect(await promise).toBe(response);
-      await trace.done;
-      expect(request.bodyUsed).toBe(false);
-      expect(response.bodyUsed).toBe(false);
-      expect(trace.lines).toEqual([
-        frame('entry').trim(),
-        frame(status === 503 ? 'returned-503' : 'returned-non503').trim(),
-      ]);
-      const capture = setupCapture();
-      trace.lines.forEach((line) => capture.capture(`${line}\n`, 'stderr'));
-      expect(capture.finish()).toBe(
-        status === 503 ? 'bootstrap-trace-handler-503' : 'bootstrap-trace-handler-non503',
-      );
-    },
-  );
+  it.each([
+    [200, 'non503'],
+    [401, 'non503'],
+    [409, 'non503'],
+    [500, '500'],
+    [503, '503'],
+  ])('preserves the original promise, request and response for %s', async (status, outcome) => {
+    const request = workerRequest();
+    const response = new Response('synthetic-private-body', { status });
+    const promise = Promise.resolve(response);
+    const original = vi.fn(() => promise);
+    const trace = observed(original);
+    expect(trace.handler(request)).toBe(promise);
+    expect(original).toHaveBeenCalledExactlyOnceWith(request);
+    expect(await promise).toBe(response);
+    await trace.done;
+    expect(request.bodyUsed).toBe(false);
+    expect(response.bodyUsed).toBe(false);
+    expect(trace.lines).toEqual([frame('entry').trim(), frame(`returned-${outcome}`).trim()]);
+    const capture = setupCapture();
+    trace.lines.forEach((line) => capture.capture(`${line}\n`, 'stderr'));
+    expect(capture.finish()).toBe(`bootstrap-trace-handler-${outcome}`);
+  });
   it('preserves synchronous values and thrown error identity', async () => {
     const response = new Response(null, { status: 503 });
     const success = observed(() => response);
@@ -175,6 +173,18 @@ describe('bounded private capture', () => {
     capture.begin();
     capture.request(browserRequest());
     capture.capture(frame('entry') + frame('returned-503'), 'stderr');
+    expect(capture.finish()).toBe('bootstrap-trace-unknown');
+  });
+  it('rejects delayed frames for the second bearer of a previous ambiguous window', () => {
+    const capture = setupCapture();
+    const second = 'Bearer second-synthetic-input';
+    const req = { ...browserRequest(), headers: () => ({ authorization: second }) };
+    capture.request(req);
+    expect(capture.finish()).toBe('bootstrap-trace-unknown');
+    capture.begin();
+    capture.request(req);
+    const oldTag = createHmac('sha256', key).update(second).digest('hex');
+    capture.capture(frame('entry', oldTag) + frame('returned-500', oldTag), 'stderr');
     expect(capture.finish()).toBe('bootstrap-trace-unknown');
   });
   it('accepts chunk-split frames and never publishes correlation material', () => {
