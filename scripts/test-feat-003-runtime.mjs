@@ -410,8 +410,9 @@ async function signIn(user) {
   return { client, session: data.session };
 }
 
-async function promoteToAal2(signedIn) {
+async function promoteToAal2(signedIn, markRaceStep) {
   if (providerMode) enterStage('provider-enroll', 'provider factor enrollment');
+  markRaceStep?.('totp-enrollment');
   const { data: enrollment, error: enrollmentError } = await signedIn.client.auth.mfa.enroll({
     factorType: 'totp',
     friendlyName: `FlyEye synthetic ${runId}`,
@@ -419,6 +420,7 @@ async function promoteToAal2(signedIn) {
   if (providerMode && enrollmentError) diagnostics.fail(enrollmentError);
   if (enrollmentError) throw new Error('Synthetic TOTP enrollment failed.');
   if (providerMode) enterStage('provider-verify', 'provider factor verification');
+  markRaceStep?.('totp-challenge-and-verify');
   const { error: verifyError } = await signedIn.client.auth.mfa.challengeAndVerify({
     factorId: enrollment.id,
     code: currentTotp(enrollment.totp.secret),
@@ -426,11 +428,13 @@ async function promoteToAal2(signedIn) {
   if (providerMode && verifyError) diagnostics.fail(verifyError);
   if (verifyError) throw new Error('Synthetic TOTP verification failed.');
   if (providerMode) enterStage('provider-assurance', 'provider assurance check');
+  markRaceStep?.('aal2-assurance');
   const { data: assurance, error: assuranceError } =
     await signedIn.client.auth.mfa.getAuthenticatorAssuranceLevel();
   if (assuranceError || assurance.currentLevel !== 'aal2') {
     throw new Error('Synthetic session did not reach AAL2.');
   }
+  markRaceStep?.('session-readback');
   const { data } = await signedIn.client.auth.getSession();
   if (!data.session) throw new Error('Synthetic AAL2 session was unavailable.');
   return { ...signedIn, session: data.session, factorId: enrollment.id };
@@ -833,8 +837,18 @@ function verifyInjectedIssuanceFailures() {
   }
 }
 
-async function createVerifiedRaceActor(user) {
-  return promoteToAal2(await signIn(user));
+function createVerifiedRaceActor(user, actorStage) {
+  return diagnostics.run(actorStage, async () => {
+    let step = 'password-sign-in';
+    try {
+      return await promoteToAal2(await signIn(user), (next) => {
+        step = next;
+      });
+    } catch (error) {
+      reportDiagnostic(actorStage, 'boundary', step);
+      throw error;
+    }
+  });
 }
 
 async function runBrowserOnboarding() {
@@ -1673,8 +1687,8 @@ try {
 
   enterStage('completion-race', 'single-school serialized completion race');
   const actors = await Promise.allSettled([
-    diagnostics.run('race-actor-one', () => createVerifiedRaceActor(users.raceAdminOne)),
-    diagnostics.run('race-actor-two', () => createVerifiedRaceActor(users.raceAdminTwo)),
+    createVerifiedRaceActor(users.raceAdminOne, 'race-actor-one'),
+    createVerifiedRaceActor(users.raceAdminTwo, 'race-actor-two'),
   ]);
   for (const actor of actors) if (actor.status === 'rejected') throw actor.reason;
   const [raceOne, raceTwo] = actors.map((actor) => actor.value);
