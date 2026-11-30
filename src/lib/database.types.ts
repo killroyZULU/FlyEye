@@ -2113,6 +2113,21 @@ export type Database = {
         };
         Returns: Json;
       };
+      consume_retained_instructor_assignment: {
+        Args: {
+          p_actor_user_id: string;
+          p_authorization_id: string;
+          p_candidate_id: string;
+          p_correlation_id: string;
+          p_expires_at: string;
+          p_key_hash: string;
+          p_membership_id: string;
+          p_package_sha256: string;
+          p_school_id: string;
+          p_session_id: string;
+        };
+        Returns: Json;
+      };
       credential_owner_submission: {
         Args: {
           p_action: string;
