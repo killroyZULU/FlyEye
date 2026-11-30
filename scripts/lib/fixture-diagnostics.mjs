@@ -586,6 +586,16 @@ export function fixtureDiagnostic(feature, stage, event, detail) {
     ].includes(detail);
   const validEvent =
     (feature === 'FEAT-003' &&
+      ['race-actor-one', 'race-actor-two'].includes(stage) &&
+      event === 'boundary' &&
+      [
+        'password-sign-in',
+        'totp-enrollment',
+        'totp-challenge-and-verify',
+        'aal2-assurance',
+        'session-readback',
+      ].includes(detail)) ||
+    (feature === 'FEAT-003' &&
       stage === 'bootstrap-trace' &&
       event === 'response' &&
       [
