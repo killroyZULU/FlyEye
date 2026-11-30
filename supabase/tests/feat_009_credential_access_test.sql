@@ -32,6 +32,15 @@ select ok(not has_function_privilege('authenticated','public.credential_workspac
  and not has_function_privilege('anon','public.credential_workspace(uuid,uuid,boolean,uuid,text,uuid,uuid,text,bigint,uuid)','execute'),
  'Ordinary clients cannot supply service identity arguments');
 select is(pg_temp.call(1,'my_credentials',1,1,null,null,false)->>'decision','credential_workspace','Student password metadata');
+savepoint credential_window;
+update credential_private.session_windows set active_at=clock_timestamp()-interval '45 minutes' where session_id=pg_temp.id(41);
+select is(pg_temp.call(1,'my_credentials',1,1,null,null,false)->>'decision','not_found','Idle deadline blocks outer owner metadata');
+update credential_private.session_windows set started_at=clock_timestamp()-interval '12 hours',active_at=clock_timestamp() where session_id=pg_temp.id(43);
+select is(pg_temp.call(3,'personnel_credentials')->>'decision','not_found','Absolute deadline blocks school credential metadata');
+select is(pg_temp.call(3,'set_credential_applicability',1,1,'both',1)->>'decision','not_found','Same deadline blocks applicability write');
+delete from credential_private.session_windows where session_id=pg_temp.id(41);
+select is(pg_temp.call(1,'my_credentials',1,1,null,null,false)->>'decision','not_found','Missing window cannot be created by a workspace read');
+rollback to credential_window;
 select is(pg_temp.call(1,'my_credentials',6)->>'decision','not_found','Deny unrelated owner');
 select is(pg_temp.call(2,'my_credentials',1)->>'decision','not_found','Instructor cannot open a student owner view');
 select is(pg_temp.call(2,'my_credentials',2,1,null,null,false)->>'decision','not_found','Privileged owner requires MFA');
@@ -78,6 +87,17 @@ select is(pg_temp.call(3,'set_credential_applicability',1,1,'instructor',4)->>'d
 select is((select credential_applicability from public.organization_member_profiles where membership_id=pg_temp.id(21)),'both','Failed recheck rolls back applicability');
 select is((select count(*)::int from public.member_administration_events where reason_code='credential_applicability_changed'),3,'Failed recheck rolls back success audit');
 drop trigger expire_during_audit on public.member_administration_events;
+create function pg_temp.expire_window() returns trigger language plpgsql as $$
+begin
+  update credential_private.session_windows set active_at=clock_timestamp()-interval '45 minutes'
+    where session_id=pg_temp.id(43);
+  return new;
+end $$;
+create trigger expire_window_during_audit after insert on public.member_administration_events for each row execute function pg_temp.expire_window();
+select is(pg_temp.call(3,'set_credential_applicability',1,1,'instructor',4)->>'decision','not_found','Credential window rechecked after audit');
+select is((select credential_applicability from public.organization_member_profiles where membership_id=pg_temp.id(21)),'both','Expired window rolls back proposed change');
+select is((select count(*)::int from public.member_administration_events where reason_code='credential_applicability_changed'),3,'Expired window rolls back proposed audit');
+drop trigger expire_window_during_audit on public.member_administration_events;
 create function pg_temp.reject_change_audit() returns trigger language plpgsql as $$
 begin
  if new.reason_code='credential_applicability_changed' then raise exception 'synthetic audit outage'; end if;

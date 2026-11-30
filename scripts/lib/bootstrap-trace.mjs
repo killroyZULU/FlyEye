@@ -58,14 +58,16 @@ export function bootstrapTraceCapture(key, apiUrl) {
           return;
         requests++;
         const authorization = request.headers().authorization;
-        if (requests !== 1 || typeof authorization !== 'string' || !authorization) {
+        if (requests !== 1) uncertain = true;
+        if (typeof authorization !== 'string' || !authorization) {
           uncertain = true;
           return;
         }
-        expected = createHmac('sha256', key).update(authorization).digest('hex');
+        const tag = createHmac('sha256', key).update(authorization).digest('hex');
+        if (requests === 1) expected = tag;
         // A reused bearer cannot distinguish delayed frames from an earlier window.
-        if (seen.has(expected) || seen.size >= 32) uncertain = true;
-        else seen.add(expected);
+        if (seen.has(tag) || seen.size >= 32) uncertain = true;
+        else seen.add(tag);
       } catch {
         uncertain = true;
       }
@@ -89,7 +91,7 @@ export function bootstrapTraceCapture(key, apiUrl) {
           if (offset < 0) continue;
           const frame = line.slice(offset).trim();
           const match =
-            /^FLYEYE_BOOTSTRAP_TRACE_V1 ([a-f0-9]{64}) (entry|returned-503|returned-non503|threw|unknown)$/.exec(
+            /^FLYEYE_BOOTSTRAP_TRACE_V1 ([a-f0-9]{64}) (entry|returned-500|returned-503|returned-non503|threw|unknown)$/.exec(
               frame,
             );
           if (!match || records.length >= 64) {
@@ -118,6 +120,7 @@ export function bootstrapTraceCapture(key, apiUrl) {
         if (matched.length === 2 && matched[0] === 'entry') {
           result =
             {
+              'returned-500': 'bootstrap-trace-handler-500',
               'returned-503': 'bootstrap-trace-handler-503',
               'returned-non503': 'bootstrap-trace-handler-non503',
               threw: 'bootstrap-trace-handler-threw',

@@ -40,7 +40,9 @@ export function traceBootstrapHandler(handler, { key, origin, crypto, emit }) {
       const result = handler(request);
       const completed = (response) => {
         try {
-          record(response.status === 503 ? 'returned-503' : 'returned-non503');
+          const status = response.status;
+          if (status === 500 || status === 503) record(`returned-${status}`);
+          else record('returned-non503');
         } catch {
           record('unknown');
         }

@@ -260,6 +260,7 @@ const stages = new Map([
       'stale-network-bootstrap',
       'bootstrap-response',
       'bootstrap-trace',
+      'bootstrap-500-source',
       'stale-network-status',
       'stale-network-start',
       'stale-api-cancel',
@@ -508,6 +509,9 @@ const failureDetails = new Set([
   ...[...httpStatuses].map((status) => `http-${status}`),
 ]);
 const bootstrapDetails = new Set([
+  'bootstrap-403-origin-denied',
+  'bootstrap-403-authentication-method-not-allowed',
+  'bootstrap-403-unknown',
   'bootstrap-limiter-unavailable',
   'bootstrap-factor-inventory-unavailable',
   'bootstrap-audit-unavailable',
@@ -540,6 +544,15 @@ const responseDetails = new Set([
 ]);
 
 export function fixtureDiagnostic(feature, stage, event, detail) {
+  if (stage === 'bootstrap-500-source') {
+    if (
+      feature !== 'FEAT-003' ||
+      event !== 'response' ||
+      !['handler-returned-500', 'handler-threw', 'unknown'].includes(detail)
+    )
+      throw new Error('Unsupported fixture diagnostic.');
+    return `${feature} runtime diagnostic: stage=${stage} event=response detail=${detail}.`;
+  }
   if (
     feature === 'FEAT-003' &&
     [
@@ -576,6 +589,7 @@ export function fixtureDiagnostic(feature, stage, event, detail) {
       stage === 'bootstrap-trace' &&
       event === 'response' &&
       [
+        'bootstrap-trace-handler-500',
         'bootstrap-trace-handler-503',
         'bootstrap-trace-handler-non503',
         'bootstrap-trace-handler-threw',
