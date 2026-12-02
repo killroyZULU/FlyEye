@@ -25,7 +25,7 @@ create trigger immutable_first_run_school_receipt before update or delete or tru
 
 -- Shared by independent readback and the locked pre-insert check. Never return foreign row data.
 create function staging_private.first_run_inventory(b jsonb) returns jsonb
-language plpgsql stable security invoker set search_path = pg_catalog set row_security = off
+language plpgsql volatile security invoker set search_path = pg_catalog set row_security = off
 as $inventory$
 declare
   school_state text;
