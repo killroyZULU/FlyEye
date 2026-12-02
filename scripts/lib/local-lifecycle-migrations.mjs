@@ -11,7 +11,7 @@ export const retainedAssignmentMigration =
 const receiptPrefixDigest = '7e9f6584aeb6f97d04274be42ffe8afd5088e955bdf05ea1ae2c539daf485a0c';
 const assignmentPrefixDigest = '0bdf380ef27d819c7c207a200c0099a94cc40c678003c4e16ee52a0f00c01c8c';
 const repositoryMigrationDigest =
-  'c3d0f93a878e371451ef8d41f047f2c997381e43d0e1d00faf329592a667aadd';
+  '4f2f39d8e2e55ef1564ccd9ef41b249baa28f7a74919eb20009d81fff377c88e';
 export function readLifecycleMigrations(directory) {
   const entries = readdirSync(directory, { withFileTypes: true });
   const names = [];
