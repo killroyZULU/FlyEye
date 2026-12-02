@@ -294,7 +294,7 @@ reviewed revisions, artifacts, settings and approvals. Escalate new migrations, 
 [Reconcile](../../../scripts/lib/feat-003-staging-account-package.mjs) the private journal against reviewed grant SQL, issuance provenance and same-school inventory.
 Both non-Admin slots start as Students. Commit each membership, role and private
 [fixture receipt](../../../supabase/migrations/20261120035141_feat_003_retained_membership_receipts.sql) atomically.
-Reconcile uncertain writes by exact receipt and independent readback. Preserve disposable journals.
+Reconcile uncertain [first-run](../../../scripts/lib/p4-first-run.mjs) and membership writes by exact receipt and independent readback. Preserve disposable journals.
 The [one-time Instructor assignment](../17_PRODUCT_AND_GOVERNANCE_DECISIONS.md#hosting-and-environments) requires an approved policy digest, exact inventory, MFA and atomic consumption. Verify Auth no-send independently.
 
 | Gate                                  | Deliverable and acceptance                                                                                                                                                                                                                      | Dependency and stop                                                                                                                                                                                                                                                                                     |

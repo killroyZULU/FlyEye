@@ -130,6 +130,9 @@ export const withRetainedAccountJournal = (work) =>
         requireState((current.info.mode & 0o7777n) === 0o600n);
         return work({
           check: ownership.check,
+          preserve() {
+            ownership.preserve = true;
+          },
           read() {
             ownership.check();
             const latest = readJournal(name);
