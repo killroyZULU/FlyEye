@@ -44,7 +44,10 @@ import {
   collectGatewayDiagnostics,
   gatewayResponseDetails,
 } from './lib/onboarding-gateway-diagnostics.mjs';
-import { waitForOnboardingWorker } from './lib/onboarding-worker-readiness.mjs';
+import {
+  waitForBootstrapWorker,
+  waitForOnboardingWorker,
+} from './lib/onboarding-worker-readiness.mjs';
 import {
   fixtureConnectionOptions,
   withFactorTransportDiagnostics,
@@ -511,26 +514,30 @@ function bootstrap(token, organizationId) {
 }
 
 async function waitForEdgeRuntime() {
+  const workerOptions = {
+    origin,
+    apiKey: publishableKey,
+    token: serviceRoleKey,
+    fetchRequest: boundedFetch,
+    isAlive: () => edgeProcess.exitCode === null && edgeProcess.signalCode === null,
+    reportFailure: (detail) => {
+      if (diagnosticsEnabled)
+        process.stdout.write(
+          fixtureDiagnostic('FEAT-003', 'edge-runtime-startup', 'failed', detail) + '\n',
+        );
+    },
+  };
   if (churnMode || uncertaintyMode || currentMode || providerStateMode) {
     return waitForOnboardingWorker({
+      ...workerOptions,
       url: `${apiUrl}/functions/v1/organization-admin-onboarding`,
-      origin,
-      apiKey: publishableKey,
-      token: serviceRoleKey,
-      fetchRequest: boundedFetch,
-      isAlive: () => edgeProcess.exitCode === null && edgeProcess.signalCode === null,
-      reportFailure: (detail) => {
-        if (diagnosticsEnabled)
-          process.stdout.write(
-            fixtureDiagnostic('FEAT-003', 'edge-runtime-startup', 'failed', detail) + '\n',
-          );
-      },
     });
   }
   for (let attempt = 0; attempt < 80; attempt += 1) {
     if (edgeProcess.exitCode !== null) {
       throw new Error('Local Edge Runtime stopped before readiness.');
     }
+    let onboardingReady = false;
     try {
       const response = await boundedFetch(
         `${apiUrl}/functions/v1/organization-admin-onboarding`,
@@ -546,9 +553,17 @@ async function waitForEdgeRuntime() {
         },
         readinessProbeTimeoutMs,
       );
-      if ([400, 401, 403, 405, 422].includes(response.status)) return;
+      onboardingReady = [400, 401, 403, 405, 422].includes(response.status);
     } catch {
       // Bounded readiness retry.
+    }
+    if (onboardingReady) {
+      if (!staleMode) return;
+      // Keep the original total of 80 probes across both routes.
+      return waitForBootstrapWorker(
+        { ...workerOptions, url: `${apiUrl}/functions/v1/auth-bootstrap` },
+        79 - attempt,
+      );
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
