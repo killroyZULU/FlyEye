@@ -4,8 +4,9 @@ import { EventEmitter } from 'node:events';
 import { Worker } from 'node:worker_threads';
 import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
+import { createAuthBootstrapHandler } from '../../supabase/functions/auth-bootstrap/handler.ts';
 import { createAdminOnboardingHandler } from '../../supabase/functions/organization-admin-onboarding/handler.ts';
-import { waitForOnboardingWorker } from './onboarding-worker-readiness.mjs';
+import { waitForBootstrapWorker, waitForOnboardingWorker } from './onboarding-worker-readiness.mjs';
 import {
   fixtureConnectionOptions,
   withFactorTransportDiagnostics,
@@ -27,7 +28,7 @@ const build = new Function(
     challengeMode, uncertaintyMode, currentMode, churnMode, providerMode, providerProbe, providerStateMode,
     diagnosticsEnabled, fixtureConnectionOptions, withFactorTransportDiagnostics,
     withPasswordLoginTransportDiagnostics, fixtureDiagnostic, process,
-    waitForOnboardingWorker, setTimeout } = context;
+    staleMode, waitForBootstrapWorker, waitForOnboardingWorker, setTimeout } = context;
    const requestTimeoutMs = 30000, readinessProbeTimeoutMs = 2000;
    ${extract('function boundedFetch(', 'function waitForChildExit(')}
    ${extract('async function waitForEdgeRuntime(', 'async function restartLocalAuth(')}
@@ -51,7 +52,7 @@ function wiring(overrides = {}) {
     providerMode: true,
     ...new Function(
       'process',
-      `${extract('const providerProbe =', 'const staleProbe =')} return { providerProbe, providerStateMode };`,
+      `${extract('const providerProbe =', 'const challengeProbe =')} return { providerProbe, providerStateMode, staleMode };`,
     )({
       argv: overrides.args ?? ['--provider-state'],
     }),
@@ -62,6 +63,8 @@ function wiring(overrides = {}) {
     fixtureDiagnostic,
     process: { stdout: { write: (line) => lines.push(line) } },
     waitForOnboardingWorker: (options) => waitForOnboardingWorker({ ...options, delay }),
+    waitForBootstrapWorker: (options, attempts) =>
+      waitForBootstrapWorker({ ...options, delay }, attempts),
     setTimeout: (callback) => {
       delay();
       callback();
@@ -124,6 +127,95 @@ describe('provider-state readiness wiring', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(fetch.mock.calls[0][1].method).toBe('POST');
     expect(fetch.mock.calls[0][1].body).toBe('{}');
+  });
+});
+
+describe('stale browser bootstrap readiness', () => {
+  const onboardingUrl = 'http://127.0.0.1:1/functions/v1/organization-admin-onboarding';
+  const bootstrapUrl = 'http://127.0.0.1:1/functions/v1/auth-bootstrap';
+  const methodError = {
+    code: 'auth.method_not_allowed',
+    message: 'This request is not supported.',
+  };
+
+  it.each(['--stale-cleanup-probe', '--stale-factors'])(
+    'checks onboarding first, then accepts the real bootstrap handler for %s',
+    async (mode) => {
+      const authenticate = vi.fn(() => {
+        throw new Error('Protected path reached');
+      });
+      const handler = createAuthBootstrapHandler({ allowedOrigin: origin, authenticate });
+      const fetch = vi.fn(async (url, init) => {
+        if (url === onboardingUrl) return new Response(null, { status: 400 });
+        const response = await handler(new Request(url, init));
+        if (mode === '--stale-cleanup-probe')
+          response.headers.set('access-control-allow-origin', '*');
+        return response;
+      });
+      await wiring({ fetch, args: [mode] }).waitForEdgeRuntime();
+      expect(fetch.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
+        [onboardingUrl, 'POST'],
+        [bootstrapUrl, 'GET'],
+      ]);
+      expect(fetch.mock.calls[1][1]).toMatchObject({
+        redirect: 'error',
+        headers: { origin, apikey: 'synthetic-public', authorization: 'Bearer synthetic-server' },
+      });
+      expect(fetch.mock.calls[1][1].body).toBeUndefined();
+      expect(authenticate).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    [502, { message: 'private upstream text' }, '*', 'readiness-server-error'],
+    [403, { error: { code: 'auth.origin_denied' } }, '*', 'readiness-old-origin'],
+    [
+      405,
+      { error: { ...methodError, code: 'admin_onboarding.method_not_allowed' } },
+      origin,
+      'readiness-contract-mismatch',
+    ],
+    [405, { error: methodError, extra: 'private' }, origin, 'readiness-contract-mismatch'],
+    [405, { error: methodError }, 'https://wrong.invalid', 'readiness-cors-mismatch'],
+    [200, { error: methodError }, origin, 'readiness-contract-mismatch'],
+  ])(
+    'rejects a wrong bootstrap response (%i, %s) within the original budget',
+    async (status, payload, cors, detail) => {
+      const fetch = vi.fn(async () =>
+        Response.json(payload, { status, headers: { 'access-control-allow-origin': cors } }),
+      );
+      fetch
+        .mockResolvedValueOnce(new Response(null, { status: 503 }))
+        .mockResolvedValueOnce(new Response(null, { status: 400 }));
+      const h = wiring({ fetch, args: ['--stale-factors'] });
+      await expect(h.waitForEdgeRuntime()).rejects.toThrow(
+        'Local Edge Runtime did not become ready.',
+      );
+      expect(fetch).toHaveBeenCalledTimes(80);
+      expect(
+        fetch.mock.calls
+          .slice(2)
+          .every(([url, init]) => url === bootstrapUrl && init.method === 'GET'),
+      ).toBe(true);
+      expect(h.lines).toEqual([
+        fixtureDiagnostic('FEAT-003', 'edge-runtime-startup', 'failed', detail) + '\n',
+      ]);
+    },
+  );
+
+  it('fails closed if onboarding consumes the last probe', async () => {
+    let calls = 0;
+    const fetch = vi.fn(async () => new Response(null, { status: ++calls === 80 ? 400 : 503 }));
+    const h = wiring({ fetch, args: ['--stale-cleanup-probe'] });
+    await expect(h.waitForEdgeRuntime()).rejects.toThrow(
+      'Local Edge Runtime did not become ready.',
+    );
+    expect(fetch).toHaveBeenCalledTimes(80);
+    expect(fetch.mock.calls.every(([url]) => url === onboardingUrl)).toBe(true);
+    expect(h.lines).toEqual([
+      fixtureDiagnostic('FEAT-003', 'edge-runtime-startup', 'failed', 'readiness-no-response') +
+        '\n',
+    ]);
   });
 });
 
