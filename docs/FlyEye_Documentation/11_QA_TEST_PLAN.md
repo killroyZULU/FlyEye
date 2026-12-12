@@ -83,6 +83,14 @@ Select checks from the actual diff and affected behavior, not the branch name.
 Use the union of rows for mixed changes. The approved specification and security
 requirements may add evidence; this table cannot waive them.
 
+At kickoff record the endpoint, highest applicable risk, checks, approvals and
+stop conditions. Risk adds evidence within the [verification tiers](#verification-tiers).
+It never reduces the matrix, independent review, security or CI requirements.
+
+- **Small** (typo, docs or isolated styling). For delivery use one PR and separate review with the applicable checks below. Check affected visuals and accessibility where relevant. Governing instructions still take full CI.
+- **Normal** (feature slice). Add a focused end-to-end demonstration of the user flow, including meaningful failures. Group routine local checks in one run where practical.
+- **Sensitive** (private uploads, authentication, permissions, migration or deployment). Include relevant flow checks and verify allowed and denied behavior, isolation, audit, failure recovery and applicable staging, backup and rollback evidence. Agree on target, actions, evidence and stops first. Group approvals only where the governing contract permits.
+
 Every change requires documentation/link/budget checks, applicable formatting,
 diff review, the [prepublication secret gate](10_DEVSECOPS_GUIDE.md#2-source-control-model),
 and separate agent review. Report formatter exclusions honestly; a skipped file
@@ -95,12 +103,18 @@ is not a formatting pass.
 | Protected server/data behavior, authentication, authorization, migrations, RLS, Storage or audit | `pnpm verify:app` and affected handler/contract checks                                                                    | Complete database gate on a verified disposable target, plus feature-specific positive, negative-authorization, cross-school, replay/race and cleanup evidence |
 | Tooling, dependencies, build, CI or test configuration                                           | Focused tool/regression checks and the application or database groups whose inputs or execution changed; both when shared | Exercise affected fixtures, configuration and environment behavior; review the gate itself rather than relying only on the tool's own success                  |
 
-For every row, **the full PR CI route must pass on the final head**, including
+A local-only proof reports its actual scope, applicable local results, cleanup
+and any missing publication evidence. It does not trigger publication or satisfy
+a PR or release gate. For every row submitted for delivery, **the full PR CI route must pass on the final head**, including
 Application quality, Local Supabase security, Stale-factors security and Required quality gate, except
 for the strictly eligible [non-normative prose route](#non-normative-prose-ci).
 Post-merge CI remains full on the merge commit. Local applicability does not
 permit additional CI skips, a reused PR status or weaker coverage/security thresholds.
 The workflow and commands are described in [DevSecOps](10_DEVSECOPS_GUIDE.md#3-pull-request-pipeline).
+
+For database changes inspect affected migrations, grants, policies, views,
+triggers, privileged functions and generated types. Verify scope, secrets and
+cleanup for each affected environment.
 
 When the local stack is occupied or its disposability is uncertain, preserve it
 and use authorized isolated verification or the existing disposable CI job for
@@ -163,7 +177,7 @@ or Founder/Product Owner prompts:
    tenant, replay/concurrency, accessibility-supporting, privacy, and secret
    evidence required by the approved specification.
 3. **Final matrix:** the union of applicable local groups and required CI above
-   once the review target is stable; identify which environment supplies each result.
+   once the review target is stable for delivery; identify which environment supplies each result.
 
 During an approved local-delivery envelope, a failed check returns to focused
 diagnosis and correction automatically. Run affected focused checks, then the

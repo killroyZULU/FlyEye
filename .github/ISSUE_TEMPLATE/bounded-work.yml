@@ -1,5 +1,5 @@
 name: Bounded work
-description: Plan one FlyEye feature, fix, security task, documentation task, or chore.
+description: Track one delivery outcome. Reuse an existing issue for the same outcome.
 title: '[TYPE-ID] '
 body:
   - type: dropdown
@@ -19,7 +19,7 @@ body:
     id: outcome
     attributes:
       label: Bounded outcome
-      description: State the single user or developer outcome.
+      description: State the outcome and completion boundary. Read-only and local-only tasks need no publication issue.
       placeholder: One concise outcome, not a module-sized backlog.
     validations:
       required: true
@@ -37,7 +37,7 @@ body:
     id: scope
     attributes:
       label: Scope and non-goals
-      description: Identify what is included and explicitly excluded.
+      description: Identify inclusions, exclusions, overlap, required approvals and hard stops.
     validations:
       required: true
 
@@ -45,7 +45,7 @@ body:
     id: acceptance
     attributes:
       label: Acceptance and verification
-      description: List observable acceptance criteria and the applicable positive, negative-authorization, isolation, accessibility, and quality checks.
+      description: State observable criteria and the highest applicable QA risk. Include relevant positive, denial, isolation, accessibility, recovery and quality checks. Link PR evidence.
     validations:
       required: true
 
