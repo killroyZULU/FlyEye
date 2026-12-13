@@ -1,72 +1,36 @@
 # Current State
 
-- Last updated: 2026-11-04
-- Delivery state: [main](https://github.com/killroyZULU/FlyEye/tree/main) and the linked PR/CI evidence below
-- Production: not deployed or approved
-- Data boundary: local synthetic; empty staging resources
+Snapshot checked 2026-12-12. Use [open issues](https://github.com/killroyZULU/FlyEye/issues) for current work.
 
-Specifications define requirements; traceability/PRs/CI record evidence.
+- **Merged** through [#238](https://github.com/killroyZULU/FlyEye/pull/238) at [2c14efe2](https://github.com/killroyZULU/FlyEye/commit/2c14efe2cb8e91ff1f2ed99015115b72cd909c4b).
+- **Verified on main** by [full push CI, attempt 2](https://github.com/killroyZULU/FlyEye/actions/runs/47368687574/attempts/2) on that commit.
+- **Hosted staging** awaits [baseline acceptance](features/FEAT-003_SYNTHETIC_STAGING_BASELINE.md#first-checkpoint-acceptance). [Readiness evidence](features/FEAT-003_STAGING_TRACEABILITY.md#staging-readiness-evidence) covers a different gate. Credential AC04 remains open.
+- **Release** has no [production or real-data approval](17_PRODUCT_AND_GOVERNANCE_DECISIONS.md#hosting-and-environments).
 
 ## Delivered foundation
 
-| Outcome                                           | Repository state                                                                                                                                                                        | Remaining boundary                                                                                                                                               |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| FEAT-001 Login and initial RBAC                   | Merged into `main`; FIX-006 removes school selection and preserves Student AAL1 plus Instructor/Admin TOTP/AAL2                                                                         | Hosted validation and production readiness remain later work                                                                                                     |
-| FEAT-002 Password Recovery                        | Merged through PR #5; closure documentation through PR #6                                                                                                                               | Hosted email/provider behavior, remaining accessibility evidence, real-data approval, deployment, and production remain open                                     |
-| FEAT-003 Organization Admin and MFA Onboarding    | Merged through PR #7                                                                                                                                                                    | Hosted synthetic validation, provider activation, real data, deployment, and production remain open                                                              |
-| FEAT-003 Hosted Synthetic Hardening               | P3a/P3b integrated (#216/#218); [P3c runtime](features/FEAT-003_SYNTHETIC_STAGING_BASELINE.md#p3c-exact-target-runtime-guards) [#219](https://github.com/killroyZULU/FlyEye/issues/219) | Repository runtime adaptation; hosted execution remains gated                                                                                                    |
-| FEAT-004 Member Invitations                       | Merged through PR #12 at `558e8e6`; complete local matrices, separate technical review, and required CI passed                                                                          | Hosted email, formal accessibility evidence, real data, deployment, and production remain open                                                                   |
-| FEAT-005 User Management and Basic Profiles       | Merged through PR #15 at `a3a39ca`; correction PR #16 merged at `b63b6a0`; single-school FIX-006 merged through PR #17 at `a162e0c` with required CI green                              | Formal accessibility evidence, real data, hosted validation, deployment, and production remain open                                                              |
-| FEAT-006 Member MFA Readiness and Role Assignment | Slice A merged through PR #25 at `835b9dc`; Slice B merged through PR #27 at `65d11aa` after local matrices, separate technical review, and required CI passed                          | Factor recovery/replacement, formal accessibility evidence, qualified aviation role matrix, hosted validation, real data, deployment, and production remain open |
-
-Merged code and green local or CI evidence do not imply hosted validation, qualified regulated review, customer acceptance, real-data authority, deployment, or production approval.
+Merged foundations include [login and RBAC](features/FEAT-001_TRACEABILITY.md), [recovery](features/FEAT-002_TRACEABILITY.md), [admin and MFA](features/FEAT-003_TRACEABILITY.md), [invitations](features/FEAT-004_TRACEABILITY.md), [profiles](features/FEAT-005_TRACEABILITY.md), [single-school isolation](features/FEAT-005_SINGLE_SCHOOL_DEPLOYMENT_TRACEABILITY.md) and [role assignment](features/FEAT-006_TRACEABILITY.md). See each record for evidence limits. Provider behavior, factor recovery/replacement and formal accessibility acceptance remain separate.
 
 ## Current product boundary
 
-- React, TypeScript, Vite PWA, and Supabase remain the approved MVP stack.
-- Each flight school uses a separate frontend and Supabase/cloud/data deployment from the same versioned product; the application has no school selector.
-- Student non-privileged access may use password-authenticated AAL1; instructors, administrators, and authority-bearing actions require TOTP/AAL2.
-- Development and demonstrations use synthetic data.
-- [Staging planning](features/FEAT-003_SYNTHETIC_STAGING_BASELINE.md) excludes hosted activation, production and real data.
-- Aviation, legal, privacy, security, accessibility, customer, penetration-test, pilot-readiness, and production review remain risk- and lifecycle-triggered.
-- FEAT-001 through FEAT-006 are merged with their recorded local synthetic and required CI evidence. No larger operational product module is implemented.
-- The [Visual Design System](DESIGN.md) is a reversible working direction merged through PR #30; implementation remains separately bounded.
-- Aircraft records/documents and the authenticated dashboard are composed on `main` through PR #34. They do not establish operational or dispatch authority.
+Development uses synthetic data under [security requirements](08_SECURITY_REQUIREMENTS.md). [Visual design](DESIGN.md) remains a working direction. No dispatch authority, qualified regulated review, pilot readiness or customer acceptance follows from integration.
 
 ## Structural reinforcement checkpoint
 
 [Issue #39](https://github.com/killroyZULU/FlyEye/issues/39) owns the remaining audit
 coverage and findings. Passing automated checks does not complete manual review.
 
-- Maintenance: PRs #41, #43, #45 and #47 delivered tooling, [MFA cleanup](features/FEAT-006_TRACEABILITY.md#runtime-fixture-maintenance), integration checkpoints and secret prevention.
-- Integration: PR #34 combines aircraft and dashboard modules with permission-filtered navigation and access-revocation handling. Issue #20 is closed against merged FEAT-006 evidence.
-- Corrected findings: A008 stale MFA-assurance rejection and A009 invalid-file metadata-only continuation, with regressions. Aircraft SQL clock and seeded-category fixture cleanup corrections preserve production behavior.
-- Guidance: Tasks 1-5 and follow-ups integrated through [PR #63](https://github.com/killroyZULU/FlyEye/pull/63), `d102994`; [CI](https://github.com/killroyZULU/FlyEye/actions/runs/36393246246) passed. Historical FEAT-004 cause remains unknown.
-- Authentication: [PR #65](https://github.com/killroyZULU/FlyEye/pull/65) merged FIX-009 at `6898682`; [post-merge CI](https://github.com/killroyZULU/FlyEye/actions/runs/36415955194) passed on attempt 2. Diagnostics remain in #39.
-- Maintenance: [A011](https://github.com/killroyZULU/FlyEye/pull/113), [H002 registry](https://github.com/killroyZULU/FlyEye/pull/115), [SEC-002](https://github.com/killroyZULU/FlyEye/pull/117) and [SEC-003](https://github.com/killroyZULU/FlyEye/pull/119) integrated through `e48f039`; [post-merge CI](https://github.com/killroyZULU/FlyEye/actions/runs/37457708402) passed. [Untested H002 scenarios](features/FEAT-007_TRACEABILITY.md#sql-inspection-boundary) and database/session-policy gates remain.
-- [A010 / PR #121](https://github.com/killroyZULU/FlyEye/pull/121) merged at `e938371`; [post-merge CI](https://github.com/killroyZULU/FlyEye/actions/runs/37567228502) passed all gates/cleanup. [Limiter evidence](features/FEAT-001_TRACEABILITY.md#a010-bootstrap-limiter); hosted validation remains open.
-- R1–R4 and R5 [#203](https://github.com/killroyZULU/FlyEye/pull/203) integrated; [#204](https://github.com/killroyZULU/FlyEye/issues/204) closed. Current main `c993f705` passed [full CI](https://github.com/killroyZULU/FlyEye/actions/runs/40842555528). Earlier provider failures remain unexplained; green main does not close the [R5 inventory](features/FEAT-007_REGISTRY_IMPLICIT_WAIT_TRACEABILITY.md#r5-source-inventory), aircraft-read investigation or R6–R8/#39.
+[R5 inventory](features/FEAT-007_REGISTRY_IMPLICIT_WAIT_TRACEABILITY.md#r5-source-inventory), [SQL inspection limits](features/FEAT-007_TRACEABILITY.md#sql-inspection-boundary), aircraft-read investigation and R6–R8 remain distinct from [merged guidance](https://github.com/killroyZULU/FlyEye/pull/207). Earlier provider failures and the historical FEAT-004 cause remain unresolved. See the [previous checkpoint](https://github.com/killroyZULU/FlyEye/blob/2c14efe2cb8e91ff1f2ed99015115b72cd909c4b/docs/FlyEye_Documentation/CURRENT_STATE.md#structural-reinforcement-checkpoint) for historical corrections and runs.
 
 ## Aircraft and dashboard integration
 
-| Work                            | Review location                                         | Delivered scope                                                                                         |
-| ------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Aircraft registry               | [PR #32](https://github.com/killroyZULU/FlyEye/pull/32) | Minimal identity records; audited create/edit/archive/reactivate                                        |
-| Aircraft document specification | [PR #36](https://github.com/killroyZULU/FlyEye/pull/36) | Approved ARROWI record contract                                                                         |
-| Aircraft documents              | [PR #38](https://github.com/killroyZULU/FlyEye/pull/38) | Metadata versions, private attachments, configured status, notifications and bounded status-only access |
-| Authenticated dashboard         | [PR #34](https://github.com/killroyZULU/FlyEye/pull/34) | Persistent shell, role dashboards and available aircraft/member modules                                 |
-
-PRs #30, #32, #36, #38, #34 merged with green [integration CI](https://github.com/killroyZULU/FlyEye/actions/runs/35861588094); exact targets are in [FEAT-007](features/FEAT-007_TRACEABILITY.md#final-integration-evidence) and [FEAT-008](features/FEAT-008_TRACEABILITY.md#reconciliation-verification) traceability. Issue #22
-requires qualified school workflow evidence; Issue #39 remains the unfinished
-audit. [Deferred screen evidence](features/FEAT-008_TRACEABILITY.md#deferred-screen-delivery-evidence) records initial bundle measurements and loading regressions; #112 owns delivery verification.
+[Aircraft records and documents](features/FEAT-007_TRACEABILITY.md#final-integration-evidence) and the [authenticated dashboard](features/FEAT-008_TRACEABILITY.md#reconciliation-verification) are integrated. See [screen delivery evidence](features/FEAT-008_TRACEABILITY.md#deferred-screen-delivery-evidence). [Add/Edit #197](https://github.com/killroyZULU/FlyEye/pull/197) is separate. [Discovery #22](https://github.com/killroyZULU/FlyEye/issues/22) needs qualified school workflow evidence.
 
 ## Credential planning
 
-[FEAT-009 S0](features/FEAT-009_PERSONAL_CREDENTIAL_TRACKER.md): documentation only;
-[execution evidence pending](features/FEAT-009_TRACEABILITY.md).
-Staging: [P1/P2 evidence](features/FEAT-003_STAGING_TRACEABILITY.md#p2-resource-verification);
-[P3c #219](https://github.com/killroyZULU/FlyEye/issues/219) owns runtime guards.
-No-send/browser adaptations and hosted checks remain pending.
+- [Delivery plan](features/FEAT-009_PERSONAL_CREDENTIAL_TRACKER.md#delivery-slices) and [acceptance rows](features/FEAT-009_TRACEABILITY.md#acceptance-and-planned-evidence) define the boundaries.
+- S1 [#228](https://github.com/killroyZULU/FlyEye/pull/228) merged with [passing push CI](https://github.com/killroyZULU/FlyEye/actions/runs/45028002105). S2 [#230](https://github.com/killroyZULU/FlyEye/pull/230) merged with [owner evidence](features/FEAT-009_TRACEABILITY.md#s2-owner-acceptance-checkpoint). Its [merge run](https://github.com/killroyZULU/FlyEye/actions/runs/46415248830) failed in the runtime matrix. The later verified main above contains both slices.
+- [Staging reconciliation #232](https://github.com/killroyZULU/FlyEye/pull/232) and [first-run support #236](https://github.com/killroyZULU/FlyEye/pull/236) are merged. [Hosted AC04 #229](https://github.com/killroyZULU/FlyEye/issues/229) still needs an accepted baseline, separately reviewed and authorized credential-owner staging path, synthetic upload, authorized retrieval and denial to another user. S3 reviewer decisions and S4 expiry and delivery are separate work.
 
 ## Open decisions requiring external evidence
 

@@ -3,9 +3,9 @@
 Closes #
 
 State the outcome, acceptance criteria, exclusions and stopping conditions.
-Link the canonical contract and Delivery project issue. For a bounded correction,
+Link the canonical contract and reuse the Delivery project issue. For a bounded correction,
 describe the relevant delta rather than repeating feature discovery/design.
-Identify the completion boundary and weighted milestones under the
+Identify the completion boundary, required approvals and rollback under the
 [delivery policy](../docs/FlyEye_Documentation/09_AI_DEVELOPMENT_GUIDE.md#planning-and-tracking).
 
 ## Integration
@@ -18,8 +18,8 @@ and final target. Record actual protection compatibility; do not change settings
 ## Verification and review
 
 Use [QA applicability, tiers and reuse](../docs/FlyEye_Documentation/11_QA_TEST_PLAN.md#verification-applicability).
-Record CI route/reason and exact final-head run. Governance/CI changes require full
-verification. A skipped group is not a pass; pending evidence remains pending.
+List the highest applicable risk and any additional evidence. Record CI route/reason and exact final-head run.
+Governance/CI changes require full verification. A skipped group is not a pass; pending evidence remains pending.
 
 | Group                                                            | Result, target/environment and evidence |
 | ---------------------------------------------------------------- | --------------------------------------- |
@@ -41,4 +41,5 @@ decision. Blocking findings, failed required checks or unresolved hard stops
 prevent review-ready completion. Keep merge, real-data acceptance and release
 separate under [AGENTS.md](../AGENTS.md#hard-stops). Policy changes require the
 [post-integration adoption receipt](../docs/FlyEye_Documentation/09_AI_DEVELOPMENT_GUIDE.md#policy-adoption);
-reading policy does not update another branch's workflow or permissions.
+include the pending roster, then record the merged policy SHA and exact-main run
+after authorized integration. Reading changes no workflow or permissions.

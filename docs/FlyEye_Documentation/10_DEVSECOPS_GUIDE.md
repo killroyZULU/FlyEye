@@ -33,7 +33,7 @@ integration, database lint, and generated database-type drift. It uses
 synthetic local data, least-privilege read-only repository permissions, and no
 deployment credentials.
 
-Select local groups using [QA verification applicability](11_QA_TEST_PLAN.md#verification-applicability).
+Select local groups using [QA risk and verification applicability](11_QA_TEST_PLAN.md#verification-applicability).
 The following commands expose the checks; `package.json` and the workflow own
 their executable definitions. Do not assume exact local/CI parity without
 comparing them.
@@ -300,6 +300,13 @@ Use OIDC/short-lived federation for CI-to-cloud authentication, not permanent pu
 | Development | Local Vite plus local Supabase CLI or isolated dev project                 | Synthetic only                                                                             |
 | Staging     | Separate frontend deployment and Supabase project for release/security/UAT | Realistic synthetic or approved anonymized pilot-like data; never unapproved customer data |
 | Production  | Separate frontend deployment and Supabase project                          | Approved real customer data                                                                |
+
+Track PR verification, verified main, staging readiness, hosted feature evidence,
+real-data approval and release separately. Treat staging bootstrap and major
+infrastructure changes as separate work. Reuse an accepted baseline only within
+its [target and execution gates](features/FEAT-003_SYNTHETIC_STAGING_BASELINE.md#execution-gates).
+Record redacted receipts. CI cannot establish hosted acceptance or authorize
+[deployment](../../AGENTS.md#hard-stops).
 
 Separate credentials, databases, storage, keys, monitoring, and AI configuration. Production access is least-privileged, time-limited where possible, and audited.
 
