@@ -35,7 +35,7 @@ CR01, CR04 and the S1 parts of CR12, CR13 and CR21 (AC01, AC08 and AC11).
 
 - [Rollback-only SQL](../../../supabase/tests/feat_009_credential_access_test.sql) exercised the [migration](../../../supabase/migrations/20261121000100_feat_009_credential_access.sql) in isolated PostgreSQL 17 with two synthetic schools. Owner, Admin, HoT and CFI reads, applicability changes, current authority checks and audit rollback passed. Other-owner, cross-school, ordinary-role and stale-write cases were denied.
 - [Protected handler](../../../supabase/functions/member-administration/handler.test.ts) and [credential panels](../../../src/features/credentials/CredentialPanel.test.tsx) cover the request boundary, category differences, unassigned members and permission-filtered controls.
-- Local browser demo: run `pnpm test:e2e`. The [credential-owner and credential-personnel journeys](../../../scripts/run-e2e.mjs) sign in with synthetic responses and open the two empty views on desktop and mobile. SQL authorization is verified separately. On a migrated local school, an Admin uses **Personnel Credentials** to set applicability; the same member opens **My Credentials** to see the resulting requirements.
+- [Local browser demo and checks](../10_DEVSECOPS_GUIDE.md#local-browser-demo). The [credential-owner and credential-personnel journeys](../../../scripts/run-e2e.mjs) sign in with synthetic responses and open the two empty views on desktop and mobile. SQL authorization is verified separately. On a migrated local school, an Admin uses **Personnel Credentials** to set applicability; the same member opens **My Credentials** to see the resulting requirements.
 
 ## S2 owner withdrawal
 

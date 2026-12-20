@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import { on } from 'node:events';
 import process from 'node:process';
+import { stripVTControlCharacters } from 'node:util';
 
 import { browserOrigin, browserPort } from './lib/e2e-target.mjs';
 import { chromium } from '@playwright/test';
@@ -25,9 +27,20 @@ const projectEnvironment = {
   VITE_SUPABASE_PUBLISHABLE_KEY: 'test-publishable-key',
 };
 
-const production = process.argv.includes('--production')
-  ? await startProductionBrowserServer(projectEnvironment)
-  : undefined;
+const demo = process.argv.includes('--demo');
+if (demo) {
+  if (process.env.CI || process.argv.length !== 3)
+    throw new Error('Run the local demo on its own outside CI.');
+  const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
+  const revision = git('rev-parse', 'HEAD');
+  const dirty = git('status', '--porcelain') ? ' (local changes)' : '';
+  console.log(`FlyEye demo: ${process.cwd()} @ ${revision}${dirty}`);
+}
+
+const production =
+  demo || process.argv.includes('--production')
+    ? await startProductionBrowserServer(projectEnvironment)
+    : undefined;
 const viteProcess =
   production?.child ??
   spawn(
@@ -113,6 +126,18 @@ const accessToken = `${base64Url({ alg: 'none', typ: 'JWT' })}.${base64Url({
   aal: 'aal1',
   exp: Math.floor(Date.now() / 1000) + 3600,
 })}.synthetic-signature`;
+
+async function waitForDemoListener() {
+  // Wait for our strict-port child to bind before sending any HTTP request.
+  // Never print raw subprocess output or probe a listener that won the bind.
+  let output = '';
+  const options = { close: ['end', 'close'], signal: AbortSignal.timeout(15_000) };
+  for await (const [chunk] of on(viteProcess.stdout, 'data', options)) {
+    output = (output + chunk).slice(-4096);
+    if (stripVTControlCharacters(output).includes(`${browserOrigin}/`)) return;
+  }
+  throw new Error(`${browserOrigin} unavailable. Choose a free FLYEYE_E2E_PORT.`);
+}
 
 async function waitForServer() {
   for (let attempt = 0; attempt < 60; attempt += 1) {
@@ -519,9 +544,13 @@ async function mockSupabase(page, options = {}) {
   });
 }
 
-async function submitLogin(page) {
+async function fillLogin(page) {
   await page.getByLabel('Email address').fill('student@example.test');
   await page.getByLabel('Password', { exact: true }).fill('SyntheticPassword1!');
+}
+
+async function submitLogin(page) {
+  await fillLogin(page);
   await page.getByRole('button', { name: 'Sign in securely' }).click();
 }
 
@@ -826,13 +855,33 @@ const viewports = [
   { name: 'mobile', size: { width: 393, height: 851 } },
 ];
 
-try {
+async function showDemo(browser) {
+  const owner = scenarios.find((scenario) => scenario.name === 'credential-owner');
+  const page = await browser.newPage({ serviceWorkers: 'block' });
+  // Page fixtures handle synthetic requests first. Block unmatched API calls.
+  await page.context().route('**/*', (route) => {
+    const request = route.request();
+    return new URL(request.url()).origin === browserOrigin && request.method() === 'GET'
+      ? route.continue()
+      : route.abort();
+  });
+  await mockSupabase(page, owner.options);
+  await page.goto(browserOrigin);
+  await fillLogin(page);
+  console.log(`Ready at ${browserOrigin} in the opened window only. Synthetic login filled.`);
+  console.log('Sign in securely → My Credentials. Close the demo tab to stop.');
+  await page.waitForEvent('close', { timeout: 0 });
+}
+
+async function runBrowser() {
+  if (demo) await waitForDemoListener();
   await waitForServer();
   const browser = await chromium.launch({
     channel: process.platform === 'win32' ? 'msedge' : undefined,
-    headless: true,
+    headless: !demo,
   });
   try {
+    if (demo) return await showDemo(browser);
     if (
       !aircraftListOnly &&
       !headerOnly &&
@@ -873,7 +922,12 @@ try {
   process.stdout.write(
     `${selectedScenarios.length * viewports.length} Playwright E2E scenarios passed.\n`,
   );
+}
+
+try {
+  await runBrowser();
 } finally {
   if (production) await production.close();
   else viteProcess.kill();
 }
+if (demo) console.log('Demo stopped. Temporary build removed.');
