@@ -6,6 +6,8 @@ This repository describes a product under development. It does not claim CAAP ce
 
 ## Start here
 
+[Run the full app locally with a synthetic login](10_DEVSECOPS_GUIDE.md#local-browser-demo).
+
 AI contributors start at [AGENTS.md](../../AGENTS.md). For orientation, read [Current State](CURRENT_STATE.md) and [Master Handoff](01_MASTER_HANDOFF.md). For a specific task, start below.
 
 ## Task routing

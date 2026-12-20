@@ -125,11 +125,44 @@ for integration, separately from PR completion.
 
 ### Local setup and database safety
 
-Use the Node version pinned in [CI](../../.github/workflows/ci.yml) and pnpm from
-[`package.json`](../../package.json). Install with `pnpm install --frozen-lockfile`;
-on Windows, use `pnpm.cmd` if PowerShell blocks the script shim. Install the
-Playwright Chromium browser when required by the selected checks. The general
-secret scanner setup is in [Source-control model](#2-source-control-model).
+Use Git, Node `24.14.0` ([CI](../../.github/workflows/ci.yml)) and pnpm
+`11.28.10` ([package](../../package.json)). From the intended checkout root
+run `pnpm install --frozen-lockfile`. On Windows use `pnpm.cmd` if PowerShell
+blocks the script shim. For publication see [secret scanner setup](#2-source-control-model).
+
+#### Local browser demo
+
+Complete [local setup](#local-setup-and-database-safety) first.
+The [browser runner](../../scripts/run-e2e.mjs) uses Playwright 1.61.1 with
+installed Edge on Windows. Elsewhere install its Chromium once with
+`pnpm exec playwright install chromium`.
+
+1. Run `node scripts/run-e2e.mjs --demo` from the checkout root outside CI.
+   Check the printed path, HEAD and any local changes against your intended
+   revision. The runner builds the full app in a temporary directory. Wait for
+   `Ready at http://127.0.0.1:4173`. This checks that GET `/` returns this
+   run's unique build and the sign-in form loads. If occupied, leave the listener
+   alone. Set `FLYEYE_E2E_PORT` to a free port (1024–65535) for this process
+   and retry. Use a free port for the automated checks too.
+2. Use only the tab it opens. Select **Sign in securely** with the prefilled
+   synthetic student. Check **Synthetic Flight School**, **Student dashboard**
+   and the primary navigation. Open **My Credentials** and expect
+   **No credentials on record.** Never enter real credentials.
+3. Close the demo tab. Wait for `Demo stopped` and the terminal prompt. The runner
+   closes its browser, stops its own preview and removes its temporary build.
+   The URL should no longer respond. If it does, check ownership before acting.
+
+The runner supplies `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`.
+Playwright answers synthetic requests in that tab. Port 55321 is a fixture
+address only. No environment file, persistent account, Docker or database is
+required. Plain `pnpm dev` starts Vite without the fixture.
+
+For automated desktop and mobile regression run `pnpm test:e2e` after shutdown.
+Both paths use synthetic responses. They provide no evidence of live Auth,
+protected operations, device behavior or logging. Use [QA applicability](11_QA_TEST_PLAN.md#verification-applicability)
+for separate SQL and runtime checks.
+
+#### Local Supabase
 
 Before any local Supabase start, stop, restart, reset or fixture run, establish
 the exact repository/project, ports, containers/volumes, data and service users
