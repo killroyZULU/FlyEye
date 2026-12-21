@@ -499,61 +499,63 @@ describe('mandatory isolated stale execution', () => {
   const children = () =>
     mocks.spawnSync.mock.calls.filter(([, args]) => args[0].endsWith(mocks.fixture));
 
-  it('executes only the stale pair with the original restart, ordinals, timeout and privacy boundary', async () => {
+  const isolated = [
+    '--stale-cleanup-probe',
+    '--stale-factors',
+    '--current-factor-cleanup-probe',
+    '--current-factor',
+    '--uncertainty-cleanup-probe',
+    '--provider-uncertainty',
+  ];
+
+  it('runs stale first and preserves every restart, ordinal, timeout and privacy boundary', async () => {
     prepare('stale');
     await import('../run-runtime-matrix.mjs');
-    expect(children().map(([, args]) => args.slice(1))).toEqual([
-      ['--stale-cleanup-probe'],
-      ['--stale-factors'],
-    ]);
+    expect(children().map(([, args]) => args.slice(1))).toEqual(isolated.map((flag) => [flag]));
     expect(
       mocks.spawnSync.mock.calls.map(([command, args]) =>
         command === 'docker' ? 'template' : (args[1] ?? 'fixture'),
       ),
-    ).toEqual([
-      'stop',
-      'start',
-      'template',
-      '--stale-cleanup-probe',
-      'stop',
-      'start',
-      'template',
-      '--stale-factors',
-    ]);
+    ).toEqual(isolated.flatMap((flag) => ['stop', 'start', 'template', flag]));
     for (const [, , options] of children()) {
       expect(options.timeout).toBe(1_500_000);
       expect(options.stdio).toEqual(['ignore', 'pipe', 'ignore']);
       expect(options.env.FLYEYE_RUNTIME_DIAGNOSTICS).toBe('1');
     }
-    expect(mocks.stdout.mock.calls.flat().join('')).toContain('mode=9 phase=start');
-    expect(mocks.stdout.mock.calls.flat().join('')).toContain('mode=10 phase=start');
+    const starts = mocks.stdout.mock.calls
+      .flat()
+      .join('')
+      .match(/mode=\d+ phase=start/g);
+    expect(starts).toEqual([9, 10, 0, 1, 2, 3].map((index) => `mode=${index} phase=start`));
   });
 
-  it.each([0, 1])(
-    'cannot restart or run stale-factors after an unproved probe (exit %i)',
-    async (status) => {
-      prepare('stale');
-      mocks.spawnSync.mockImplementation((_cmd, args) => ({
-        status: args.includes('--stale-cleanup-probe') ? status : 0,
-        stdout: 'private-provider-text',
-      }));
-      await expect(import('../run-runtime-matrix.mjs')).rejects.toThrow('test-exit');
-      expect(children()).toHaveLength(1);
-      expect(mocks.spawnSync.mock.calls.filter(([, args]) => args[1] === 'stop')).toHaveLength(1);
-      expect(
-        [...mocks.stdout.mock.calls, ...mocks.stderr.mock.calls].flat().join(''),
-      ).not.toContain('private-provider-text');
-    },
-  );
+  it.each(
+    isolated.flatMap((flag, index) => [
+      [flag, 0, index + 1],
+      [flag, 1, index + 1],
+    ]),
+  )('stops at %s on missing cleanup or failure (exit %i)', async (flag, status, count) => {
+    prepare('stale');
+    mocks.spawnSync.mockImplementation((_cmd, args) => ({
+      status: args.includes(flag) ? status : 0,
+      stdout:
+        args.includes(flag) && status === 0
+          ? 'private-provider-text'
+          : 'FEAT-003 runtime diagnostic: stage=fixture-cleanup event=passed.\nprivate-provider-text',
+    }));
+    await expect(import('../run-runtime-matrix.mjs')).rejects.toThrow('test-exit');
+    expect(mocks.exit).toHaveBeenCalledWith(1);
+    expect(children()).toHaveLength(count);
+    expect(mocks.spawnSync.mock.calls.filter(([, args]) => args[1] === 'stop')).toHaveLength(count);
+    expect([...mocks.stdout.mock.calls, ...mocks.stderr.mock.calls].flat().join('')).not.toContain(
+      'private-provider-text',
+    );
+  });
 
   it('runs every remaining onboarding mode in original order, with a restart before challenge cleanup', async () => {
     prepare('core');
     await import('../run-runtime-matrix.mjs');
     expect(children().map(([, args]) => args.slice(1))).toEqual([
-      ['--current-factor-cleanup-probe'],
-      ['--current-factor'],
-      ['--uncertainty-cleanup-probe'],
-      ['--provider-uncertainty'],
       ['--churn-cleanup-probe'],
       ['--factor-churn'],
       [],
@@ -562,7 +564,7 @@ describe('mandatory isolated stale execution', () => {
       ['--challenge-cleanup-probe'],
       ['--verified-challenge'],
     ]);
-    expect(mocks.spawnSync.mock.calls.filter(([, args]) => args[1] === 'stop')).toHaveLength(11);
+    expect(mocks.spawnSync.mock.calls.filter(([, args]) => args[1] === 'stop')).toHaveLength(7);
     expect(mocks.stdout.mock.calls.flat().join('')).toContain('mode=11 phase=start');
   });
 

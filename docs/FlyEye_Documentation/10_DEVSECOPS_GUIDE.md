@@ -86,34 +86,34 @@ before starting child processes. Every discovered fixture remains mandatory;
 union, while [runner tests](../../scripts/lib/runtime-matrix-diagnostics.test.mjs)
 retain invocation, cleanup-gated restart, diagnostic identity and timeout checks.
 
-Core retains all modes except FEAT-003 `--stale-cleanup-probe` and
-`--stale-factors`. Those run together, in that order with their existing restart,
-on a separate fresh runner. Both use the same checkout, pinned dependencies,
-Chromium, synthetic Edge configuration, Auth policy and complete migrations.
-SQL/RLS, A010/H002 and no-send artifact preparation remain in core. Each environment
-requires pre-runtime types, final database lint/types and unconditional blocking
-teardown; final checks still run after a runtime failure if migration reset passed.
-Fixture cleanup and provider-residue assertions remain unchanged. The
-[workflow contract](../../scripts/lib/runtime-ci-isolation.test.mjs) and
-[aggregate tests](../../scripts/lib/ci-gates.test.mjs) cover required-job and
-teardown failure propagation. Cancellation or unproved cleanup never establishes
-successful verification.
+On the full route (including governance, CI, security, mixed and uncertain
+changes), both Ubuntu jobs run in parallel with the same pins, Chromium,
+synthetic Edge configuration, Auth policy and complete migrations. The
+[QA matrix](11_QA_TEST_PLAN.md#verification-applicability) maps checks by
+change type. Only the narrow prose case above uses the alternate route.
 
-This changes accumulated-state evidence: the stale pair no longer inherits earlier
-modes' database/Deno-cache activity, and later modes no longer inherit the pair's
-activity. The [stale acceptance contract](features/FEAT-003_ORGANIZATION_ADMIN_AND_MFA_ONBOARDING.md#stale-unverified-factor-entry-and-cancellation)
-requires isolated journeys and within-journey factor/cancellation state, not that
-cross-mode history. Preserve those assertions and foreign-state/residue checks.
-Isolation neither identifies nor fixes historical bootstrap 503s. A stale failure
-no longer suppresses core; another core failure can still prevent no-send execution.
+- **Stale-factors security** runs three FEAT-003 pairs in order on a fresh stack.
+  Run [stale factors](features/FEAT-003_ORGANIZATION_ADMIN_AND_MFA_ONBOARDING.md#stale-unverified-factor-entry-and-cancellation)
+  first, then [current factor](features/FEAT-003_CURRENT_FACTOR_SESSIONS.md)
+  and [provider uncertainty](features/FEAT-003_ORGANIZATION_ADMIN_AND_MFA_ONBOARDING.md#provider-uncertainty-investigation).
+  Each cleanup probe immediately precedes its journey. Every mode keeps its
+  original diagnostic index, timeout and worker restart. Failure or missing
+  cleanup evidence stops subsequent modes on that runner.
+- **Local Supabase security** runs every other mode in its original order,
+  including newly discovered fixtures by default. SQL/RLS, A010/H002 and
+  no-send artifact preparation stay here.
 
-CI adds one Ubuntu runner, frozen installation, browser/service startup, migration
-reset and final database checks; no new package/provider is introduced. Each
-existing 50-minute database-job ceiling is retained, adding up to 50 allocated
-runner-minutes per full attempt (actual added duration is unmeasured). Parallel
-execution may reduce critical-path time but does not guarantee it. Runtime and
-cost evidence require the first authorized full CI observation; synthetic unit
-checks do not establish successful execution of the new topology.
+Each journey creates its own synthetic state. The two moved pairs now follow
+stale-factor cleanup instead of earlier core activity. They retain within-journey
+state, foreign-state checks and provider-residue assertions. This schedule
+does not reproduce historical cross-mode cache or database activity. A failure
+in one job cannot excuse a failure or omission in the other.
+
+Both jobs retain their 50-minute limits, pre-runtime type checks, final database
+lint and generated types after successful reset even on runtime failure, and
+unconditional blocking teardown. The [workflow contract](../../scripts/lib/runtime-ci-isolation.test.mjs)
+and [aggregate tests](../../scripts/lib/ci-gates.test.mjs) cover failure propagation.
+Cancellation or unproved cleanup never establishes success.
 
 Recheck actual branch protection/rulesets before publication and integration;
 never change settings as part of routing. A skipped check is not test evidence.

@@ -26,10 +26,18 @@ describe('mandatory runtime partition inventory', () => {
       'test-staging-no-send-runtime.mjs',
     ]);
     expect(full).toHaveLength(28);
-    expect(core).toHaveLength(26);
+    expect(core).toHaveLength(22);
     expect(stale).toEqual([
       { fixture: 'test-feat-003-runtime.mjs', modeIndex: 9, args: ['--stale-cleanup-probe'] },
       { fixture: 'test-feat-003-runtime.mjs', modeIndex: 10, args: ['--stale-factors'] },
+      {
+        fixture: 'test-feat-003-runtime.mjs',
+        modeIndex: 0,
+        args: ['--current-factor-cleanup-probe'],
+      },
+      { fixture: 'test-feat-003-runtime.mjs', modeIndex: 1, args: ['--current-factor'] },
+      { fixture: 'test-feat-003-runtime.mjs', modeIndex: 2, args: ['--uncertainty-cleanup-probe'] },
+      { fixture: 'test-feat-003-runtime.mjs', modeIndex: 3, args: ['--provider-uncertainty'] },
     ]);
     expect(() => requireCompletePartitions(full, [core, stale])).not.toThrow();
     expect(new Set([...core, ...stale].map((x) => `${x.fixture}:${x.modeIndex}`)).size).toBe(
@@ -37,7 +45,12 @@ describe('mandatory runtime partition inventory', () => {
     );
     const sorted = (items) => items.map((item) => JSON.stringify(item)).sort();
     expect(sorted([...core, ...stale])).toEqual(sorted(full));
-    expect(full.filter((x) => !x.args[0]?.startsWith('--stale-'))).toEqual(core);
+    expect(
+      full.filter(
+        ({ fixture, modeIndex }) =>
+          fixture !== 'test-feat-003-runtime.mjs' || ![0, 1, 2, 3, 9, 10].includes(modeIndex),
+      ),
+    ).toEqual(core);
     expect(core.find((x) => x.fixture === 'test-staging-no-send-runtime.mjs').args).toEqual([]);
     expect(runtimePlan(fixtures, { provider: false })).toHaveLength(15);
   });
@@ -58,8 +71,8 @@ describe('mandatory runtime partition inventory', () => {
     () => [core.slice(1), stale],
     () => [core, [...stale, core[0]]],
     () => [[...core, core[0]], stale],
-    () => [core, [{ ...stale[0], args: ['--different'] }, stale[1]]],
-    () => [core, [{ ...stale[0], modeIndex: 999 }, stale[1]]],
+    () => [core, [{ ...stale[0], args: ['--different'] }, ...stale.slice(1)]],
+    () => [core, [{ ...stale[0], modeIndex: 999 }, ...stale.slice(1)]],
     () => [core],
   ])('rejects empty, missing, overlapping or altered assignments', (mutate) => {
     expect(() => requireCompletePartitions(full, mutate())).toThrow();
