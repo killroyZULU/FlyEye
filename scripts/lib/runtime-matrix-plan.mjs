@@ -1,5 +1,13 @@
 const onboarding = 'test-feat-003-runtime.mjs';
-const staleFlags = new Set(['--stale-cleanup-probe', '--stale-factors']);
+// Keep the fresh stale pair first. Move only whole probe/journey pairs.
+const staleRunnerFlags = [
+  '--stale-cleanup-probe',
+  '--stale-factors',
+  '--current-factor-cleanup-probe',
+  '--current-factor',
+  '--uncertainty-cleanup-probe',
+  '--provider-uncertainty',
+];
 
 // One inventory for the default route and both mandatory CI partitions.
 export function fixtureModes(fixture, provider) {
@@ -75,9 +83,11 @@ export function runtimePlan(fixtures, { provider, partition = 'full' }) {
   );
   if (partition === 'full') return inventory;
   if (!provider) throw new Error('Runtime partitions require disposable GitHub CI.');
-  const isStale = ({ fixture, args }) => fixture === onboarding && staleFlags.has(args[0]);
-  const stale = inventory.filter(isStale);
-  const core = inventory.filter((scenario) => !isStale(scenario));
+  const stale = staleRunnerFlags.map((flag) =>
+    inventory.find(({ fixture, args }) => fixture === onboarding && args[0] === flag),
+  );
+  if (stale.includes(undefined)) throw new Error('Missing mandatory runtime mode.');
+  const core = inventory.filter((scenario) => !stale.includes(scenario));
   requireCompletePartitions(inventory, [core, stale]);
   return partition === 'core' ? core : stale;
 }
