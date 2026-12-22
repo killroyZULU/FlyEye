@@ -2146,6 +2146,21 @@ export type Database = {
         Args: { p_action: string; p_actor: string; p_denial: boolean };
         Returns: boolean;
       };
+      credential_review: {
+        Args: {
+          p_action: string;
+          p_actor: string;
+          p_member: string;
+          p_mfa: boolean;
+          p_pending: string;
+          p_school: string;
+          p_session: string;
+          p_slot: number;
+          p_token_exp: number;
+          p_version: string;
+        };
+        Returns: Json;
+      };
       credential_session_is_current: {
         Args: {
           p_actor: string;

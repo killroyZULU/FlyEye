@@ -86,6 +86,14 @@ Local Chromium with the migrated workspace RPC, synthetic session and simulated 
 
 AC02, AC06, AC07, AC12 and AC13 require later approval or notification workflows. The checkpoint covers the owner slice; the required full PR and post-merge checks remain separate. The [hosted baseline](FEAT-003_SYNTHETIC_STAGING_BASELINE.md#first-checkpoint-acceptance) must be accepted before hosted AC04. The local synthetic runtime and development-only browser gateway need a reviewed exact-target staging configuration before that check can run.
 
+## S3 read-only comparison
+
+Partial [AC08 and AC11](#acceptance-and-planned-evidence) on local synthetic data:
+
+- [Personnel Credentials comparison](../../../src/features/credentials/ReviewerComparison.test.tsx) exercised reviewer controls, changed fields, first submissions, loading, empty, error and preview cleanup. [checkReview](../../../scripts/lib/credential-review-browser.mjs) passed keyboard activation, image decoding and removal on denial in desktop and mobile Edge with simulated responses.
+- [Review read boundary](../../../supabase/functions/credential-owner/review.test.ts) exercised the authenticated handler with simulated Auth, RPC and Storage. Initial denial avoided Storage. Revocation after lookup, object mismatch and expiry withheld bytes and private headers.
+- [Reviewer comparison SQL](../../../supabase/tests/feat_009_credential_access_test.sql) starts at the comparison savepoint. See [#247](https://github.com/killroyZULU/FlyEye/issues/247) and its linked PR for disposable database results. These checks cover per-member reads. Queue, filters, decisions, history, notifications, expiry and hosted acceptance remain open.
+
 ## Shared session verification plan
 
 The [selected policy](../08_SECURITY_REQUIREMENTS.md#selected-session-policy)
