@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { applicabilityLabels as choices } from './credential-labels';
+import { ReviewerQueue } from './ReviewerQueue';
 import { ReviewerComparison } from './ReviewerComparison';
 import type { ReviewGateway } from './review-gateway';
 import { OwnerSubmission } from './OwnerSubmission';
@@ -14,12 +16,6 @@ type Gateway = {
   verifyTotp?(code: string): Promise<void>;
 };
 type Member = CredentialResult['members'][number];
-const choices = {
-  trainee: 'Trainee',
-  instructor: 'Instructor',
-  both: 'Trainee and instructor',
-} as const;
-
 function Requirements({ member, showEmpty }: { member: Member; showEmpty: boolean }) {
   if (!member.applicability)
     return <p>Your administrator has not set your credential applicability yet.</p>;
@@ -88,25 +84,60 @@ function ApplicabilityForm({
   );
 }
 
-export function CredentialPanel({
-  gateway,
-  membership,
-  personnel,
-}: {
-  gateway: Gateway;
-  membership: AccessMembership;
-  personnel: boolean;
-}) {
-  const { organizationId, membershipId } = membership;
-  const getAssurance = useCallback(() => gateway.getMfaAssurance!(), [gateway]);
-  const verifyTotp = useCallback((code: string) => gateway.verifyTotp!(code), [gateway]);
-  const [reviewing, setReviewing] = useState<string>();
+type PanelProps = { gateway: Gateway; membership: AccessMembership; personnel: boolean };
+
+export function CredentialPanel(props: PanelProps) {
+  const { membership, personnel, gateway } = props;
+  const [directory, setDirectory] = useState(false);
   const reviewer =
     personnel &&
     membership.accessStatus === 'granted' &&
     membership.permissions.includes('credential.school.read') &&
+    membership.permissions.includes(membership.workspacePermission) &&
     ['head_of_training', 'chief_flight_instructor'].includes(membership.role) &&
     gateway.credentialReview;
+  const key = [
+    membership.organizationId,
+    membership.membershipId,
+    membership.membershipVersion,
+    membership.role,
+    personnel,
+  ].join(':');
+  return (
+    <section className="workspace-panel" aria-labelledby="credential-heading" key={key}>
+      <h1 id="credential-heading">{personnel ? 'Personnel Credentials' : 'My Credentials'}</h1>
+      {reviewer && (
+        <div className="queue-switch" role="group" aria-label="Personnel view">
+          <button aria-pressed={!directory} onClick={() => setDirectory(false)}>
+            Review queue
+          </button>
+          <button aria-pressed={directory} onClick={() => setDirectory(true)}>
+            All personnel
+          </button>
+        </div>
+      )}
+      {reviewer && !directory ? (
+        <ReviewerQueue
+          gateway={reviewer}
+          organizationId={membership.organizationId}
+          membershipId={membership.membershipId}
+        />
+      ) : (
+        <CredentialWorkspace {...props} reviewer={reviewer || undefined} />
+      )}
+    </section>
+  );
+}
+function CredentialWorkspace({
+  gateway,
+  membership,
+  personnel,
+  reviewer,
+}: PanelProps & { reviewer: ReviewGateway | undefined }) {
+  const { organizationId, membershipId } = membership;
+  const getAssurance = useCallback(() => gateway.getMfaAssurance!(), [gateway]);
+  const verifyTotp = useCallback((code: string) => gateway.verifyTotp!(code), [gateway]);
+  const [reviewing, setReviewing] = useState<string>();
   const [page, setPage] = useState<CredentialResult>();
   const [after, setAfter] = useState<string>();
   const [revision, refresh] = useState(0);
@@ -167,8 +198,7 @@ export function CredentialPanel({
     }
   }
   return (
-    <section className="workspace-panel" aria-labelledby="credential-heading">
-      <h1 id="credential-heading">{personnel ? 'Personnel Credentials' : 'My Credentials'}</h1>
+    <>
       {error ? (
         <>
           <p role="alert">{error}</p>
@@ -253,6 +283,6 @@ export function CredentialPanel({
           )}
         </>
       )}
-    </section>
+    </>
   );
 }

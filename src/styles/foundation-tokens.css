@@ -3,6 +3,8 @@
 .profile-foundation,
 .security-foundation,
 .aircraft-list-foundation,
+.review-queue,
+.queue-switch,
 .credential-person,
 .application-shell > :is(.application-header, .primary-navigation, .skip-link) {
   --color-navy-700: #0e2246;

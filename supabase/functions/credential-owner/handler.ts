@@ -7,6 +7,7 @@ import {
 
 import { selectEvidence, maxRequestBytes, verifiedBytes, stageEvidence } from './files.ts';
 import { input, type Submission } from './input.ts';
+import { queueResponse } from './queue.ts';
 import { comparison } from './review.ts';
 function categoryFields(data: Submission) {
   if ('licenseType' in data)
@@ -127,6 +128,31 @@ function protectedCall(
     return resultSchema.parse(result);
   };
 }
+async function readQueue(
+  server: SupabaseClient,
+  actor: NonNullable<ReturnType<typeof passwordActor>>,
+  data: Extract<z.infer<typeof input>, { action: 'review_queue' }>,
+) {
+  if (!actor.p_mfa) return null;
+  const { error, data: result } = await server
+    .rpc('credential_review_queue', {
+      ...actor,
+      p_school: data.organizationId,
+      p_member: data.membershipId,
+      p_mode: data.mode,
+      p_search: data.search,
+      p_category: data.category,
+      p_applicability: data.applicability,
+      p_after: data.after ?? null,
+    })
+    .returns<unknown>();
+  if (error) throw new Error('Queue unavailable.');
+  if (!result) return null;
+  const view = queueResponse(data).parse(result);
+  const until = Date.parse(view.validUntil);
+  if (!(Date.now() < until && until <= actor.p_token_exp * 1000)) return null;
+  return view;
+}
 type Config = {
   supabaseUrl: string;
   supabasePublishableKey: string;
@@ -188,6 +214,10 @@ export function credentialOwnerHandler(config: Config) {
         if (!(await guard(true))) throw new Error('Audit unavailable.');
         return reply(403);
       };
+      if (data.action === 'review_queue') {
+        const view = await readQueue(server, actor, data);
+        return view ? reply(200, view) : await denied();
+      }
       const call = protectedCall(server, actor, data);
       async function serveEvidence(
         data: Extract<z.infer<typeof input>, { action: 'evidence' | 'review_evidence' }>,

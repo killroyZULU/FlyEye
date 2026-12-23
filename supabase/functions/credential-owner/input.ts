@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { queueQuery } from './queue.ts';
 import { attachment } from './files.ts';
 const scope = z.object({ organizationId: z.uuid(), membershipId: z.uuid() });
 const day = z.iso.date();
@@ -33,6 +34,7 @@ const withdrawal = scope
   })
   .strict();
 export const input = z.union([
+  queueQuery,
   scope.extend({ action: z.literal('compare') }).strict(),
   scope
     .extend({

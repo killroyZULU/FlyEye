@@ -1,6 +1,6 @@
 import {
   reviewerOptions,
-  reviewMember,
+  reviewMembers,
   mockReview,
   checkReview,
 } from './lib/credential-review-browser.mjs';
@@ -162,7 +162,12 @@ async function waitForServer() {
 }
 
 async function mockSupabase(page, options = {}) {
-  if (options.reviewer) await mockReview(page, studentContext.organizationIds[0]);
+  if (options.reviewer)
+    await mockReview(
+      page,
+      studentContext.organizationIds[0],
+      studentContext.memberships[0].membershipId,
+    );
   let aircraftRecord;
   let documentCreated = false;
   await page.route('**/auth/v1/token?grant_type=password', async (route) => {
@@ -332,7 +337,7 @@ async function mockSupabase(page, options = {}) {
         organizationId,
         correlationId,
         hasMore: false,
-        members: options.reviewer ? [reviewMember] : [],
+        members: options.reviewer ? reviewMembers : [],
       },
       get_profile: { decision: 'found', profile: ownProfile, correlationId },
       update_profile: { decision: 'updated', profile: ownProfile, correlationId },
@@ -884,7 +889,7 @@ async function showDemo(browser) {
   console.log(`Ready at ${browserOrigin} in the opened window only. Synthetic login filled.`);
   console.log(
     reviewerDemo
-      ? 'Sign in securely → Personnel Credentials → Compare submissions. Close the demo tab to stop.'
+      ? 'Sign in securely → Personnel Credentials → Review queue → Compare submissions. Close the demo tab to stop.'
       : 'Sign in securely → My Credentials. Close the demo tab to stop.',
   );
   await page.waitForEvent('close', { timeout: 0 });

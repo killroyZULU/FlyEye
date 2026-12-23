@@ -2161,6 +2161,22 @@ export type Database = {
         };
         Returns: Json;
       };
+      credential_review_queue: {
+        Args: {
+          p_actor: string;
+          p_after: string;
+          p_applicability: string;
+          p_category: string;
+          p_member: string;
+          p_mfa: boolean;
+          p_mode: string;
+          p_school: string;
+          p_search: string;
+          p_session: string;
+          p_token_exp: number;
+        };
+        Returns: Json;
+      };
       credential_session_is_current: {
         Args: {
           p_actor: string;

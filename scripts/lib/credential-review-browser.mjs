@@ -18,13 +18,20 @@ export function reviewerOptions(base) {
     },
   };
 }
-export const reviewMember = {
+const reviewMember = {
   membershipId: '10000000-0000-4000-8000-000000000002',
   displayName: 'Synthetic Member',
   applicability: 'trainee',
   version: 1,
 };
-export async function mockReview(page, organizationId) {
+const instructor = {
+  membershipId: '10000000-0000-4000-8000-000000000003',
+  displayName: 'Synthetic Instructor',
+  applicability: 'instructor',
+  version: 1,
+};
+export const reviewMembers = [reviewMember, instructor];
+export async function mockReview(page, organizationId, reviewerId) {
   const current = {
     category: 'mother_license',
     state: 'approved',
@@ -57,6 +64,69 @@ export async function mockReview(page, organizationId) {
   await page.route('**/functions/v1/credential-owner', (route) => {
     const body = route.request().postDataJSON();
     const validUntil = new Date(Date.now() + 600_000).toISOString();
+    if (
+      body.organizationId === organizationId &&
+      body.membershipId === reviewerId &&
+      body.action === 'review_queue'
+    ) {
+      const missing = body.mode === 'missing';
+      const members = [
+        {
+          membershipId,
+          displayName: reviewMember.displayName,
+          applicability,
+          categories: missing ? [] : ['medical', 'mother_license'],
+        },
+        {
+          membershipId: instructor.membershipId,
+          displayName: instructor.displayName,
+          applicability: instructor.applicability,
+          categories: missing ? ['ntc', 'elp'] : ['medical'],
+        },
+      ]
+        .filter(
+          (m) =>
+            (body.applicability === 'all' || body.applicability === m.applicability) &&
+            (m.displayName.toLowerCase().includes(body.search.toLowerCase()) ||
+              body.search === m.membershipId),
+        )
+        .map((m) => ({
+          ...m,
+          categories: m.categories.filter(
+            (kind) => body.category === 'all' || kind === body.category,
+          ),
+        }))
+        .filter((m) => m.categories.length);
+      return route.fulfill({
+        json: {
+          organizationId,
+          membershipId: reviewerId,
+          mode: body.mode,
+          members,
+          hasMore: false,
+          validUntil,
+        },
+      });
+    }
+    if (body.organizationId === organizationId && body.membershipId === instructor.membershipId) {
+      if (body.action === 'compare')
+        return route.fulfill({
+          json: {
+            organizationId,
+            membershipId: body.membershipId,
+            applicability: 'instructor',
+            validUntil,
+            versions: [{ ...initial, id: '40000000-0000-4000-8000-000000000004' }],
+          },
+        });
+      if (
+        body.action === 'review_evidence' &&
+        body.pendingId === '40000000-0000-4000-8000-000000000004' &&
+        body.versionId === body.pendingId &&
+        body.slot === 0
+      )
+        return imageResponse(route, validUntil);
+    }
     if (body.organizationId === organizationId && body.membershipId === membershipId) {
       if (body.action === 'compare')
         return route.fulfill({
@@ -74,26 +144,53 @@ export async function mockReview(page, organizationId) {
         ((body.pendingId === pending.id && [current.id, pending.id].includes(body.versionId)) ||
           (body.pendingId === initial.id && body.versionId === initial.id))
       )
-        return route.fulfill({
-          contentType: 'application/octet-stream',
-          headers: {
-            'Access-Control-Expose-Headers': 'X-Credential-Until, X-Credential-Type',
-            'X-Credential-Until': validUntil,
-            'X-Credential-Type': 'image/png',
-            'Cache-Control': 'private, no-store',
-          },
-          body: Buffer.from(
-            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQzlwPAAIGAUQpAeg+AAAAAElFTkSuQmCC',
-            'base64',
-          ),
-        });
+        return imageResponse(route, validUntil);
     }
     return route.fulfill({ status: 403, body: 'null' });
+  });
+}
+function imageResponse(route, validUntil) {
+  return route.fulfill({
+    contentType: 'application/octet-stream',
+    headers: {
+      'Access-Control-Expose-Headers': 'X-Credential-Until, X-Credential-Type',
+      'X-Credential-Until': validUntil,
+      'X-Credential-Type': 'image/png',
+      'Cache-Control': 'private, no-store',
+    },
+    body: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGPQzlwPAAIGAUQpAeg+AAAAAElFTkSuQmCC',
+      'base64',
+    ),
   });
 }
 export async function checkReview(page) {
   const nav = page.getByRole('navigation', { name: 'Primary navigation' });
   await nav.getByRole('button', { name: 'Personnel Credentials', exact: true }).click();
+  await page.getByRole('button', { name: 'All personnel', exact: true }).press('Enter');
+  await page.getByText('Synthetic Instructor', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Review queue', exact: true }).press('Enter');
+  const search = page.getByRole('searchbox', { name: 'Member' });
+  await page.getByText('2 members on this page', { exact: false }).waitFor();
+  if (page.viewportSize().width < 480) await page.setViewportSize({ width: 320, height: 760 });
+  await search.fill('Not a match');
+  await search.press('Enter');
+  await page.getByText('No members match these filters.').waitFor();
+  await search.fill('instructor');
+  await page.getByRole('combobox', { name: 'Show', exact: true }).selectOption('missing');
+  await page.getByRole('button', { name: 'Apply filters' }).press('Space');
+  await page.getByText('Synthetic Instructor', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /Compare submissions/ }).count(), 0);
+  await page.getByRole('button', { name: 'Reset', exact: true }).press('Enter');
+  await page.getByText('2 members on this page', { exact: false }).waitFor();
+  await page
+    .getByRole('combobox', { name: 'Credential', exact: true })
+    .selectOption('mother_license');
+  await page.getByRole('combobox', { name: 'Applicability', exact: true }).selectOption('trainee');
+  await search.fill('MEMBER');
+  await search.press('Enter');
+  await page.getByText('1 member on this page', { exact: false }).waitFor();
+  assert.equal(await page.getByText('Synthetic Instructor', { exact: true }).count(), 0);
   const compare = page.getByRole('button', { name: 'Compare submissions for Synthetic Member' });
   await compare.press('Enter');
   const table = page.getByRole('table', { name: 'Mother license comparison' });

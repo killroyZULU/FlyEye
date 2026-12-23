@@ -7,6 +7,7 @@ export type { ReviewGateway };
 export function createReviewGateway(client: SupabaseClient<Database>): ReviewGateway {
   const load = async () => (await import('./review-gateway')).createReviewGateway(client);
   return {
+    queue: async (...args) => (await load()).queue(...args),
     compare: async (...args) => (await load()).compare(...args),
     evidence: async (...args) => (await load()).evidence(...args),
   };
