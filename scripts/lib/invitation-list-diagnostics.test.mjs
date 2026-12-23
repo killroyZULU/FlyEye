@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createFixtureDiagnostics, fixtureDiagnosticLines } from './fixture-diagnostics.mjs';
 import { withInvitationListDiagnostics } from './invitation-list-diagnostics.mjs';
+import { fixtureConnectionOptions } from './provider-transport-diagnostics.mjs';
 import { fetchLocalEdge } from './local-edge-request.mjs';
 
 // Execute the fixture's actual invoke and initial-list block with synthetic inputs;
@@ -66,6 +67,47 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+it('retires SDK and readiness connections before the initial invitation list', async () => {
+  const fetch = vi.fn(async () => Response.json({}));
+  const createClient = (_url, _key, options) => options.global?.fetch ?? fetch;
+  const waitForLocalEdgeWorker = vi.fn();
+  const setup = new AsyncFunction(
+    'createClient',
+    'fetch',
+    'fixtureConnectionOptions',
+    'waitForLocalEdgeWorker',
+    `const apiUrl='http://127.0.0.1:55321', publishableKey='synthetic', serviceRoleKey='synthetic',
+      edgeProcess={}, origin='https://synthetic.invalid';
+    ${source.slice(source.indexOf('const server = createClient('), source.indexOf('function base32Bytes('))}
+    ${source.slice(source.indexOf('  await waitForLocalEdgeWorker('), source.indexOf("  diagnostics.enter('invitation-list');"))}
+    return [server, browserClient()];`,
+  );
+  const [admin, member] = await setup(
+    createClient,
+    fetch,
+    fixtureConnectionOptions,
+    waitForLocalEdgeWorker,
+  );
+  const url = 'http://127.0.0.1:55321/auth/v1/';
+  const signal = new AbortController().signal;
+  const init = { method: 'POST', headers: { apikey: 'synthetic' }, body: '{}' };
+  await admin(url + 'admin/users', init);
+  await member(url + 'token?grant_type=password', { ...init, signal });
+  expect(fetch).toHaveBeenCalledTimes(2);
+  for (const [, options] of fetch.mock.calls) {
+    expect(new Headers(options.headers).get('connection')).toBe('close');
+    expect(new Headers(options.headers).get('apikey')).toBe('synthetic');
+    expect(options.body).toBe('{}');
+  }
+  expect(fetch.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  expect(fetch.mock.calls[1][1].signal).toBe(signal);
+  expect(waitForLocalEdgeWorker.mock.calls[0][3]).toEqual({
+    apikey: 'synthetic',
+    authorization: 'Bearer synthetic',
+    connection: 'close',
+  });
 });
 
 describe('initial invitation-list diagnostics', () => {
