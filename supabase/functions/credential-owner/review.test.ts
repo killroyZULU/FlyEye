@@ -18,6 +18,7 @@ const meta = {
   digest: 'b75368e414a64c223ffb18fef090a45ff203704613e11bdb922757ac5b00ee06',
   validUntil: new Date(Date.now() + 600000).toISOString(),
 };
+const expiration = Math.floor(Date.now() / 1000) + 3600;
 const origin = 'http://127.0.0.1:58329';
 async function exercise(body: unknown, results: unknown[], mfa = true) {
   const calls: unknown[] = [];
@@ -32,7 +33,7 @@ async function exercise(body: unknown, results: unknown[], mfa = true) {
           method,
           timestamp: 100,
         })),
-        exp: Math.floor(Date.now() / 1000) + 3600,
+        exp: expiration,
       }),
     ) +
     '.stub';
@@ -47,7 +48,8 @@ async function exercise(body: unknown, results: unknown[], mfa = true) {
     const rpc: unknown = JSON.parse(init.body);
     calls.push(rpc);
     if (path.endsWith('/credential_request_guard')) return Response.json(true);
-    if (path.endsWith('/credential_review')) return Response.json(results.shift());
+    if (path.endsWith('/credential_review') || path.endsWith('/credential_review_queue'))
+      return Response.json(results.shift());
     throw new Error('Unexpected endpoint');
   });
   const handler = credentialOwnerHandler({
@@ -70,6 +72,85 @@ async function exercise(body: unknown, results: unknown[], mfa = true) {
   return { response, calls };
 }
 afterEach(() => vi.unstubAllGlobals());
+describe('review queue boundary', () => {
+  const query = {
+    ...scope,
+    action: 'review_queue',
+    mode: 'pending',
+    category: 'medical',
+    applicability: 'both',
+    search: ' Synthetic ',
+  };
+  const member = {
+    membershipId: crypto.randomUUID(),
+    displayName: 'Synthetic',
+    applicability: 'both',
+    categories: ['medical'],
+  };
+  const page = {
+    ...scope,
+    mode: 'pending',
+    validUntil: meta.validUntil,
+    hasMore: false,
+    members: [member],
+  };
+  it('binds the authenticated user, reviewer workspace and trimmed filters without a Storage call', async () => {
+    const { response, calls } = await exercise(query, [page]);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Cache-Control')).toBe('private, no-store');
+    expect(await response.json()).toEqual(page);
+    expect(calls).toEqual([
+      { p_actor: actor, p_action: 'review_queue', p_denial: false },
+      {
+        p_actor: actor,
+        p_session: session,
+        p_mfa: true,
+        p_token_exp: expiration,
+        p_school: scope.organizationId,
+        p_member: scope.membershipId,
+        p_mode: 'pending',
+        p_search: 'Synthetic',
+        p_category: 'medical',
+        p_applicability: 'both',
+        p_after: null,
+      },
+    ]);
+  });
+  it.each([
+    { actor },
+    { mode: 'approved' },
+    { search: 'a'.repeat(81) },
+    { category: 'unknown' },
+    { after: 'invalid' },
+  ])('rejects unexpected fields and invalid filters', async (override) => {
+    const { response, calls } = await exercise({ ...query, ...override }, [page]);
+    expect(response.status).toBe(400);
+    expect(calls).toEqual([]);
+  });
+  it.each([
+    [false, page],
+    [true, null],
+    [true, { ...page, validUntil: '2001-01-01T00:00:00Z' }],
+  ] as const)('audits denial without private information', async (mfa, result) => {
+    const { response, calls } = await exercise(query, [result], mfa);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toBeNull();
+    expect(calls.at(-1)).toEqual({ p_actor: actor, p_action: 'review_queue', p_denial: true });
+    expect(calls).not.toContain('private download');
+  });
+  it.each([
+    { organizationId: crypto.randomUUID() },
+    { members: [{ ...member, key: 'private' }] },
+    { members: [{ ...member, membershipId: scope.membershipId }] },
+    { members: [{ ...member, categories: ['fi'] }] },
+    { members: [member, member] },
+  ])('fails closed on malformed or mismatched pages', async (override) => {
+    const { response, calls } = await exercise(query, [{ ...page, ...override }]);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toBeNull();
+    expect(calls).not.toContain('private download');
+  });
+});
 describe('review read boundary', () => {
   it('rechecks the exact pair before releasing private bytes', async () => {
     const { response, calls } = await exercise(request, [meta, meta]);

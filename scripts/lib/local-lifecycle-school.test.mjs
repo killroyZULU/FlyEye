@@ -482,6 +482,8 @@ describe('disposable lifecycle school preparation', () => {
     'altered S2 suffix',
     'missing S3 comparison',
     'altered S3 comparison',
+    'missing S3 queue',
+    'altered S3 queue',
   ])('rejects a migration set with an %s SQL file', (kind) => {
     const directory = fs.mkdtempSync(path.join(tmpdir(), 'flyeye-migration-test-'));
     try {
@@ -490,6 +492,9 @@ describe('disposable lifecycle school preparation', () => {
       const retained = path.join(directory, retainedReceiptMigration);
       const suffix = path.join(directory, '20261129020100_feat_009_workspace_deadlines.sql');
       const review = path.join(directory, '20261222000100_feat_009_reviewer_comparison.sql');
+      const queue = path.join(directory, '20261223000100_feat_009_reviewer_queue.sql');
+      if (kind === 'missing S3 queue') fs.unlinkSync(queue);
+      if (kind === 'altered S3 queue') fs.appendFileSync(queue, '-- changed');
       if (kind === 'missing S3 comparison') fs.unlinkSync(review);
       if (kind === 'altered S3 comparison') fs.appendFileSync(review, '-- changed');
       if (kind === 'omitted') fs.unlinkSync(first);

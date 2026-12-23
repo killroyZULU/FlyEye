@@ -51,7 +51,11 @@ const view: Comparison = {
   versions: [pending, approved, initial],
 };
 function setup(role = membership.role) {
-  const credentialReview = { compare: vi.fn().mockResolvedValue(view), evidence: vi.fn() };
+  const credentialReview = {
+    queue: vi.fn().mockReturnValue(new Promise(() => {})),
+    compare: vi.fn().mockResolvedValue(view),
+    evidence: vi.fn(),
+  };
   const gateway = {
     credentialWorkspace: vi.fn().mockResolvedValue({
       members: [
@@ -74,6 +78,8 @@ function setup(role = membership.role) {
   const { unmount } = render(
     <CredentialPanel personnel membership={{ ...membership, role }} gateway={gateway} />,
   );
+  const directory = screen.queryByRole('button', { name: 'All personnel' });
+  if (directory) fireEvent.click(directory);
   return { ...credentialReview, unmount };
 }
 async function compare() {

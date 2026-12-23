@@ -123,6 +123,87 @@ select is((select count(*)::int from credential_private.events where event='evid
  and (actor_id,version_id) in ((pg_temp.id(14),pg_temp.id(61)),(pg_temp.id(15),pg_temp.id(65)))),2,
  'Only release calls write attributable evidence access');
 
+-- Queue security and filtering use the same two schools and authenticated sessions.
+create function pg_temp.queue(i int, mode text default 'pending', search_name text default '',
+  kind text default 'all', applies text default 'all', cursor_id uuid default null,
+  school int default 1, mfa boolean default true) returns jsonb language sql as $$
+  select public.credential_review_queue(pg_temp.id(10+i),pg_temp.id(40+i),mfa,pg_temp.id(school),
+    extract(epoch from now())::bigint+600,pg_temp.id(20+i),mode,search_name,kind,applies,cursor_id)
+$$;
+savepoint queue_checks;
+select ok(not has_function_privilege('authenticated','public.credential_review_queue(uuid,uuid,boolean,uuid,bigint,uuid,text,text,text,text,uuid)','execute')
+  and not has_function_privilege('anon','public.credential_review_queue(uuid,uuid,boolean,uuid,bigint,uuid,text,text,text,text,uuid)','execute')
+  and has_function_privilege('service_role','public.credential_review_queue(uuid,uuid,boolean,uuid,bigint,uuid,text,text,text,text,uuid)','execute'),
+  'Only service identity may execute the queue');
+select ok(public.credential_request_guard(pg_temp.id(14),'review_queue',false),'Queue has a bounded guard');
+update public.organization_member_profiles set display_name='Synthetic North' where membership_id=pg_temp.id(21);
+update public.organization_member_profiles set display_name='Synthetic South' where membership_id=pg_temp.id(27);
+select ok((select bool_and(pg_temp.queue(i) is null) from (values(1),(2),(3),(7)) denied(i))
+  and pg_temp.queue(4,school=>2) is null and pg_temp.queue(4,mfa=>false) is null
+  and pg_temp.queue(4,mode=>'approved') is null and pg_temp.queue(4,kind=>'other') is null
+  and pg_temp.queue(4,search_name=>repeat('x',81)) is null
+  and public.credential_review_queue(pg_temp.id(14),pg_temp.id(44),true,pg_temp.id(1),
+    extract(epoch from now())::bigint+600,pg_temp.id(25),'pending','','all','all',null) is null,
+  'Owner, instructor, Admin, foreign school, missing MFA, invalid filters and forged workspace denied');
+select is(pg_temp.queue(4)->'members',jsonb_build_array(jsonb_build_object('membershipId',pg_temp.id(21),
+  'displayName','Synthetic North','applicability','both','categories',jsonb_build_array('medical','mother_license'))),
+  'HoT sees grouped pending categories only, excluding self, foreign school, approvals and private evidence');
+select is(jsonb_array_length(pg_temp.queue(5)->'members'),2,'CFI can see both other owners');
+select is((select count(*)::int from public.member_administration_events where reason_code='credential_queue_listed'),2,
+  'Both successful queue reads audited');
+select ok(pg_temp.queue(5,search_name=>'NORTH',kind=>'medical',applies=>'both')#>'{members,0,categories}'='["medical"]'::jsonb
+  and pg_temp.queue(5,search_name=>pg_temp.id(21)::text)#>>'{members,0,membershipId}'=pg_temp.id(21)::text
+  and pg_temp.queue(5,applies=>'trainee')->'members'='[]'::jsonb
+  and pg_temp.queue(5,search_name=>'%')->'members'='[]'::jsonb
+  and pg_temp.queue(5,search_name=>'South')->'members'='[]'::jsonb
+  and pg_temp.queue(5,search_name=>pg_temp.id(27)::text)->'members'='[]'::jsonb,
+  'Literal search and combined filters cannot find foreign names or IDs');
+update public.organization_member_profiles set credential_applicability='trainee' where membership_id=pg_temp.id(26);
+select ok(pg_temp.queue(4,'missing')#>'{members,0,categories}'='["elp","ntc"]'::jsonb
+  and pg_temp.queue(4,'missing')#>'{members,1,categories}'='["medical"]'::jsonb
+  and jsonb_array_length(pg_temp.queue(4,'missing')->'members')=2,
+  'Missing requirements exclude pending, approved, optional, unset and trainee declarations');
+update public.organization_memberships set status='suspended' where id=pg_temp.id(21);
+select is(pg_temp.queue(4)->'members','[]'::jsonb,'Suspended owner disappears from queue');
+insert into auth.users(id) select pg_temp.id(100+i) from generate_series(1,26) i;
+insert into public.organization_memberships(id,organization_id,user_id)
+select pg_temp.id(200+i),pg_temp.id(1),pg_temp.id(100+i) from generate_series(1,26) i;
+update public.organization_member_profiles set credential_applicability='instructor'
+ where membership_id between pg_temp.id(201) and pg_temp.id(226);
+select ok(jsonb_array_length(pg_temp.queue(4,'missing',applies=>'instructor')->'members')=25
+  and pg_temp.queue(4,'missing',applies=>'instructor')->>'hasMore'='true'
+  and pg_temp.queue(4,'missing',applies=>'instructor')#>>'{members,24,membershipId}'=pg_temp.id(225)::text
+  and pg_temp.queue(4,'missing',applies=>'instructor',cursor_id=>pg_temp.id(225))#>>'{members,0,membershipId}'=pg_temp.id(226)::text
+  and pg_temp.queue(4,'missing',applies=>'instructor',cursor_id=>pg_temp.id(225))->>'hasMore'='false'
+  and pg_temp.queue(4,'missing',pg_temp.id(226)::text)#>>'{members,0,membershipId}'=pg_temp.id(226)::text,
+  'Filters precede bounded deterministic paging and search beyond page one');
+delete from public.role_permissions where role_id=(select id from public.roles where code='head_of_training')
+ and permission_id=(select id from public.permissions where code='credential.school.read');
+select ok(pg_temp.queue(4,'missing') is null,'Current permission required on every page');
+rollback to queue_checks;
+
+savepoint queue_revocation;
+delete from public.role_permissions where role_id=(select id from public.roles where code='head_of_training')
+ and permission_id=(select id from public.permissions where code='portal.instructor.access');
+select ok(pg_temp.queue(4) is null,'Revoked portal permission denies the queue');
+rollback to queue_revocation;
+update credential_private.versions set state='withdrawn',withdrawal_operation_id=gen_random_uuid() where id=pg_temp.id(61);
+select is(pg_temp.queue(4,kind=>'mother_license')->'members','[]'::jsonb,
+ 'Withdrawn replacements leave the queue even when the approval remains');
+rollback to queue_revocation;
+
+create function pg_temp.expire_queue() returns trigger language plpgsql as $$
+begin
+ update credential_private.session_windows set active_at=now()-interval '45 minutes' where session_id=pg_temp.id(44);
+ return new;
+end $$;
+create trigger expire_queue after insert on public.member_administration_events
+ for each row execute function pg_temp.expire_queue();
+select ok(pg_temp.queue(4) is null,'Session loss during audit withholds queue metadata');
+select is((select count(*)::int from public.member_administration_events where reason_code='credential_queue_listed'),0,
+ 'Session loss rolls back the success audit');
+rollback to queue_revocation;
+
 savepoint review_change;
 update credential_private.versions set state='withdrawn',withdrawal_operation_id=gen_random_uuid() where id=pg_temp.id(61);
 select ok(pg_temp.review(4,'serve',version=>60) is null and pg_temp.review(4,'serve') is null,

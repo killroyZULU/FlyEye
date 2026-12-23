@@ -88,11 +88,15 @@ AC02, AC06, AC07, AC12 and AC13 require later approval or notification workflows
 
 ## S3 read-only comparison
 
-Partial [AC08 and AC11](#acceptance-and-planned-evidence) on local synthetic data:
+Partial [AC08 and AC11](#acceptance-and-planned-evidence) on synthetic data:
 
-- [Personnel Credentials comparison](../../../src/features/credentials/ReviewerComparison.test.tsx) exercised reviewer controls, changed fields, first submissions, loading, empty, error and preview cleanup. [checkReview](../../../scripts/lib/credential-review-browser.mjs) passed keyboard activation, image decoding and removal on denial in desktop and mobile Edge with simulated responses.
-- [Review read boundary](../../../supabase/functions/credential-owner/review.test.ts) exercised the authenticated handler with simulated Auth, RPC and Storage. Initial denial avoided Storage. Revocation after lookup, object mismatch and expiry withheld bytes and private headers.
-- [Reviewer comparison SQL](../../../supabase/tests/feat_009_credential_access_test.sql) starts at the comparison savepoint. See [#247](https://github.com/killroyZULU/FlyEye/issues/247) and its linked PR for disposable database results. These checks cover per-member reads. Queue, filters, decisions, history, notifications, expiry and hosted acceptance remain open.
+- [Comparison](../../../src/features/credentials/ReviewerComparison.test.tsx) covered changed fields, first submissions, reviewer controls and preview cleanup. [Desktop and mobile Edge](../../../scripts/lib/credential-review-browser.mjs) exercised keyboard access, decoding and denial with simulated responses.
+- [Handler tests](../../../supabase/functions/credential-owner/review.test.ts) simulated Auth, RPC and Storage. Denial avoided download. Revocation, mismatch and expiry withheld evidence.
+- [Rollback-only SQL](../../../supabase/tests/feat_009_credential_access_test.sql) covers comparison and queue access. See [#247](https://github.com/killroyZULU/FlyEye/issues/247) and [#249](https://github.com/killroyZULU/FlyEye/issues/249) for disposable CI results.
+
+## S3 reviewer queue
+
+Partial [AC08 and AC11](#acceptance-and-planned-evidence). [Queue tests](../../../src/features/credentials/ReviewerQueue.test.tsx) covered both reviewer roles, combined filters, paging, stale responses and clearing on denial or expiry. Keyboard search in the [synthetic demo](../10_DEVSECOPS_GUIDE.md#local-browser-demo) opened the matching instructor’s comparison. Handler denials returned no rows or evidence. Decisions, history, notifications, date filters and hosted acceptance remain open.
 
 ## Shared session verification plan
 

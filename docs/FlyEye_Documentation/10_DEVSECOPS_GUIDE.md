@@ -159,7 +159,10 @@ required. Plain `pnpm dev` starts Vite without the fixture.
 
 For the FEAT-009 comparison, run `node scripts/run-e2e.mjs --reviewer-demo` instead.
 Use the same startup and shutdown checks. Sign in with the prefilled synthetic
-reviewer, open **Personnel Credentials** and select **Compare submissions**.
+reviewer and open **Personnel Credentials**. In **Review queue**, search for
+**Instructor** and select **Apply filters**. Switch **Show** to **Missing required**
+and apply again to see the instructor’s missing items. Select **Reset**, then
+**Compare submissions** for Synthetic Member.
 Check the approved and pending mother licenses, first medical submission and
 **View pending evidence**. The sample PNG is one pixel.
 

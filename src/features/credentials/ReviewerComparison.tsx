@@ -1,24 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Comparison, ReviewGateway, ReviewVersion } from './review-gateway';
+import { names, applicabilityLabels } from './credential-labels';
 import './review.css';
 
 function expired(deadline: number) {
   return !(Date.now() < deadline);
 }
-const names = {
-  mother_license: 'Mother license',
-  medical: 'Medical certificate',
-  elp: 'ELP',
-  ntc: 'NTC radio license',
-  fi: 'Flight instructor license (FI)',
-  gi: 'Ground instructor license (GI)',
-};
-const applicabilityLabels = {
-  trainee: 'Trainee',
-  instructor: 'Instructor',
-  both: 'Trainee and instructor',
-};
-
 function fields(v: ReviewVersion) {
   return [
     ...(v.category === 'mother_license'

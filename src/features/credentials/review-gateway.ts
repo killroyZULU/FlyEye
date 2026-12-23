@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { queueQuery, queueResponse, type QueueQuery } from './queue-contract';
 
 const version = z
   .object({
@@ -64,6 +65,13 @@ export function createReviewGateway(client: Pick<SupabaseClient<Database>, 'func
     return result;
   }
   return {
+    async queue(filters: QueueQuery) {
+      const query = queueQuery.parse({ ...filters, action: 'review_queue' });
+      const result = await request(query);
+      const page = queueResponse(query).parse(result.data);
+      if (!(Date.now() < Date.parse(page.validUntil))) throw new Error('Queue unavailable.');
+      return page;
+    },
     async compare(scope: Scope) {
       const result = await request({ ...scope, action: 'compare' });
       const parsed = comparison.safeParse(result.data);
