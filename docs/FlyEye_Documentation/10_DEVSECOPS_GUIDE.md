@@ -157,6 +157,12 @@ Playwright answers synthetic requests in that tab. Port 55321 is a fixture
 address only. No environment file, persistent account, Docker or database is
 required. Plain `pnpm dev` starts Vite without the fixture.
 
+For the FEAT-009 comparison, run `node scripts/run-e2e.mjs --reviewer-demo` instead.
+Use the same startup and shutdown checks. Sign in with the prefilled synthetic
+reviewer, open **Personnel Credentials** and select **Compare submissions**.
+Check the approved and pending mother licenses, first medical submission and
+**View pending evidence**. The sample PNG is one pixel.
+
 For automated desktop and mobile regression run `pnpm test:e2e` after shutdown.
 Both paths use synthetic responses. They provide no evidence of live Auth,
 protected operations, device behavior or logging. Use [QA applicability](11_QA_TEST_PLAN.md#verification-applicability)

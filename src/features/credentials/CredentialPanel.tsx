@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
+import { ReviewerComparison } from './ReviewerComparison';
+import type { ReviewGateway } from './review-gateway';
 import { OwnerSubmission } from './OwnerSubmission';
 import type { OwnerGateway } from './owner-gateway';
 import type { AccessMembership } from '../../lib/access-context';
@@ -6,6 +8,7 @@ import type { CredentialRequest, CredentialResult } from './workspace';
 
 type Gateway = {
   credentialWorkspace(request: CredentialRequest): Promise<CredentialResult>;
+  credentialReview?: ReviewGateway;
   credentialOwner?: OwnerGateway;
   getMfaAssurance?(): Promise<{ currentLevel: string | null; nextLevel: string | null }>;
   verifyTotp?(code: string): Promise<void>;
@@ -97,6 +100,13 @@ export function CredentialPanel({
   const { organizationId, membershipId } = membership;
   const getAssurance = useCallback(() => gateway.getMfaAssurance!(), [gateway]);
   const verifyTotp = useCallback((code: string) => gateway.verifyTotp!(code), [gateway]);
+  const [reviewing, setReviewing] = useState<string>();
+  const reviewer =
+    personnel &&
+    membership.accessStatus === 'granted' &&
+    membership.permissions.includes('credential.school.read') &&
+    ['head_of_training', 'chief_flight_instructor'].includes(membership.role) &&
+    gateway.credentialReview;
   const [page, setPage] = useState<CredentialResult>();
   const [after, setAfter] = useState<string>();
   const [revision, refresh] = useState(0);
@@ -122,9 +132,15 @@ export function CredentialPanel({
       current = false;
     };
   }, [gateway, organizationId, membershipId, personnel, after, revision]);
+  const clearPersonnel = useCallback((message: string) => {
+    setPage(undefined);
+    setReviewing(undefined);
+    setError(message);
+  }, []);
   function reload(cursor: string | undefined) {
     setPage(undefined);
     setError('');
+    setReviewing(undefined);
     setAfter(cursor);
     refresh((n) => n + 1);
   }
@@ -179,14 +195,42 @@ export function CredentialPanel({
         </>
       ) : (
         <>
-          <p>No personnel credentials on record.</p>
+          {!page.members.length && <p>No personnel credentials on record.</p>}
           {page.members.map((member) => (
-            <section key={member.membershipId}>
+            <section className="credential-person" key={member.membershipId}>
               <h2>{member.displayName ?? 'Unnamed school member'}</h2>
               <p>Membership {member.membershipId}</p>
-              <p>
-                {member.applicability ? choices[member.applicability] : 'Applicability not set'}
-              </p>
+              {reviewer && member.membershipId !== membershipId && (
+                <button
+                  aria-expanded={reviewing === member.membershipId}
+                  aria-label={
+                    (reviewing === member.membershipId
+                      ? 'Close comparison'
+                      : 'Compare submissions') +
+                    ' for ' +
+                    (member.displayName ?? member.membershipId)
+                  }
+                  onClick={() =>
+                    setReviewing(
+                      reviewing === member.membershipId ? undefined : member.membershipId,
+                    )
+                  }
+                >
+                  {reviewing === member.membershipId ? 'Close comparison' : 'Compare submissions'}
+                </button>
+              )}
+              {reviewer && reviewing === member.membershipId ? (
+                <ReviewerComparison
+                  gateway={reviewer}
+                  organizationId={organizationId}
+                  membershipId={member.membershipId}
+                  onFailure={clearPersonnel}
+                />
+              ) : (
+                <p>
+                  {member.applicability ? choices[member.applicability] : 'Applicability not set'}
+                </p>
+              )}
               {membership.permissions.includes('credential.applicability.manage') && (
                 <ApplicabilityForm
                   key={member.version}

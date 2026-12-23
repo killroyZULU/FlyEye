@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
+import { createServer } from 'node:http';
 import { Worker } from 'node:worker_threads';
 import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,6 +13,7 @@ import {
   withFactorTransportDiagnostics,
   withPasswordLoginTransportDiagnostics,
 } from './provider-transport-diagnostics.mjs';
+import { churnPasswordBoundary } from './churn-password-boundary.mjs';
 import { fixtureDiagnostic } from './fixture-diagnostics.mjs';
 
 // Run the actual fixture functions without importing its database/service lifecycle.
@@ -48,11 +50,10 @@ function wiring(overrides = {}) {
     challengeMode: false,
     uncertaintyMode: false,
     currentMode: false,
-    churnMode: false,
     providerMode: true,
     ...new Function(
       'process',
-      `${extract('const providerProbe =', 'const challengeProbe =')} return { providerProbe, providerStateMode, staleMode };`,
+      `${extract('const providerProbe =', 'const providerMode =')} return { providerProbe, providerStateMode, staleMode, churnMode };`,
     )({
       argv: overrides.args ?? ['--provider-state'],
     }),
@@ -299,6 +300,83 @@ describe('synthetic listener startup settlement', () => {
   );
 });
 
+// A consumed setup response may leave a second connection idle while the
+// readiness GET finishes. Retire that socket at the readiness boundary.
+it.each(['--churn-cleanup-probe', '--factor-churn'])(
+  'keeps the first password POST off the setup connection in %s',
+  async (mode) => {
+    const requests = [];
+    let setup;
+    const server = createServer((req, res) => {
+      requests.push([req.url, req.headers.connection, req.socket]);
+      req.resume();
+      res.setHeader('content-type', 'application/json');
+      if (req.url === '/auth/v1/admin/users') {
+        setup = req.socket;
+        res.end('{}');
+      } else if (req.method === 'GET') {
+        res.statusCode = 405;
+        res.setHeader('access-control-allow-origin', origin);
+        res.end(
+          JSON.stringify({
+            error: {
+              code: 'admin_onboarding.method_not_allowed',
+              message: 'This request is not supported.',
+            },
+          }),
+        );
+        if (!setup.writableEnded && setup !== req.socket) setup.end();
+      } else {
+        res.setHeader('via', '1.1 kong/2.8.1');
+        res.end(
+          JSON.stringify({
+            access_token: 'synthetic',
+            refresh_token: 'synthetic',
+            expires_in: 3600,
+            token_type: 'bearer',
+            user: { id: 'synthetic' },
+          }),
+        );
+      }
+    });
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const apiUrl = `http://127.0.0.1:${server.address().port}`;
+      const h = wiring({ apiUrl, args: [mode] });
+      const client = createClient(apiUrl, 'synthetic-public', {
+        auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+        global: { fetch: h.boundedFetch },
+      });
+      const observer = churnPasswordBoundary(apiUrl);
+      await (
+        await h.boundedFetch(apiUrl + '/auth/v1/admin/users', { method: 'POST', body: '{}' })
+      ).json();
+      await h.waitForEdgeRuntime();
+      const result = await observer.observe('synthetic', () =>
+        client.auth.signInWithPassword({ email: 'synthetic@example.test', password: 'synthetic' }),
+      );
+      const signals = [];
+      observer.report(
+        () => '0',
+        (_stage, _event, detail) => signals.push(detail),
+      );
+      expect(signals).toEqual(Array(4).fill('observed'));
+      expect(result.error).toBeNull();
+      expect(requests.map(([url, connection]) => [url, connection])).toEqual([
+        ['/auth/v1/admin/users', 'close'],
+        ['/functions/v1/organization-admin-onboarding', 'close'],
+        ['/auth/v1/token?grant_type=password', 'close'],
+      ]);
+      expect(new Set(requests.map(([, , socket]) => socket)).size).toBe(3);
+    } finally {
+      silence.mockRestore();
+      server.closeAllConnections();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  },
+);
+
 describe('actual churn password socket characterization', () => {
   it.each(['native', 'sdk'])(
     '%s one-shot password calls across independent idle close',
@@ -314,14 +392,14 @@ describe('actual churn password socket characterization', () => {
             const attempts = [];
             const h = wiring({
               apiUrl,
-              churnMode: true,
               args: ['--factor-churn'],
+              // Preserve the unprotected comparison arm now that churn uses the helper.
+              fixtureConnectionOptions: closeControl
+                ? fixtureConnectionOptions
+                : (_input, init) => init,
               fetch: (input, init) => {
                 attempts.push(new URL(input).pathname);
-                return fetch(
-                  input,
-                  closeControl ? fixtureConnectionOptions(input, init, apiUrl) : init,
-                );
+                return fetch(input, init);
               },
             });
             const warm = await h.boundedFetch(`${apiUrl}/auth/v1/health`, {});

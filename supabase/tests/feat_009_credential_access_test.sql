@@ -68,6 +68,83 @@ select ok(not exists (select 1 from public.role_permissions rp join public.roles
  and exists (select 1 from public.roles staff where staff.code in ('head_of_training','chief_flight_instructor')
  and not exists (select 1 from public.role_permissions p where p.role_id=staff.id and p.permission_id=rp.permission_id))),
  'Both staff bundles retain every Instructor permission');
+-- Reviewer comparison. Use isolated rows for the owner, reviewer and foreign school.
+savepoint comparison;
+create function pg_temp.review(i int, action text default 'compare', target int default 1,
+ school int default 1, version int default 61, pending int default 61, slot int default 0,
+ mfa boolean default true) returns jsonb language sql as $$
+ select public.credential_review(pg_temp.id(10+i),pg_temp.id(40+i),mfa,pg_temp.id(school),
+   extract(epoch from now())::bigint+600,pg_temp.id(20+target),action,pg_temp.id(version),pg_temp.id(pending),slot)
+$$;
+select ok(not has_function_privilege('authenticated','public.credential_review(uuid,uuid,boolean,uuid,bigint,uuid,text,uuid,uuid,integer)','execute')
+ and not has_function_privilege('anon','public.credential_review(uuid,uuid,boolean,uuid,bigint,uuid,text,uuid,uuid,integer)','execute')
+ and has_function_privilege('service_role','public.credential_review(uuid,uuid,boolean,uuid,bigint,uuid,text,uuid,uuid,integer)','execute'),
+ 'Review RPC requires service identity');
+select ok(public.credential_request_guard(pg_temp.id(14),'compare',false)
+ and public.credential_request_guard(pg_temp.id(14),'review_evidence',false),'Guard recognizes both review actions');
+
+insert into credential_private.versions(id,organization_id,membership_id,category,state,license_type,license_number,
+ issued_on,expires_on,no_expiry,object_key,submitted_by,operation_id,evidence_sha256)
+select pg_temp.id(n),pg_temp.id(school),pg_temp.id(20+owner_id),'mother_license',state,kind,'SYN-'||n,
+ '2025-01-01',null,true,pg_temp.id(school)||'/'||pg_temp.id(20+owner_id)||'/'||pg_temp.id(n)||'.png',
+ pg_temp.id(10+owner_id),gen_random_uuid(),'b75368e414a64c223ffb18fef090a45ff203704613e11bdb922757ac5b00ee06'
+from (values (60,1,1,'approved','SPL'),(61,1,1,'pending','PPL'),(62,1,4,'pending','SPL'),
+ (63,2,7,'pending','SPL'),(64,1,6,'approved','SPL')) v(n,school,owner_id,state,kind);
+insert into credential_private.versions(id,organization_id,membership_id,category,state,issued_on,expires_on,
+ no_expiry,object_key,submitted_by,operation_id,evidence_sha256,evidence_manifest)
+values(pg_temp.id(65),pg_temp.id(1),pg_temp.id(21),'medical','pending','2025-01-01','2026-01-01',false,
+ pg_temp.id(1)||'/'||pg_temp.id(21)||'/'||pg_temp.id(65)||'.jpg',pg_temp.id(11),gen_random_uuid(),
+ 'e07c45fd369a2991a8b97428c12cef6966a92f3c101f1ed5d7efe58cb75559cb',
+ '[{"mime":"image/jpeg","size":659,"digest":"e07c45fd369a2991a8b97428c12cef6966a92f3c101f1ed5d7efe58cb75559cb"},
+   {"mime":"image/png","size":69,"digest":"b75368e414a64c223ffb18fef090a45ff203704613e11bdb922757ac5b00ee06"}]');
+select ok((select bool_and(coalesce(jsonb_array_length(view_data->'versions')=3
+  and view_data#>>'{versions,0,id}'=pg_temp.id(65)::text and view_data#>>'{versions,0,state}'='pending'
+  and view_data#>>'{versions,1,licenseType}'='SPL' and view_data#>>'{versions,2,licenseType}'='PPL'
+  and view_data->>'applicability'='both' and view_data::text !~ 'digest|key|sha256|SYN-63',false))
+ from (select pg_temp.review(i) view_data from (values(4),(5)) reviewers(i)) q),
+ 'HoT and CFI see first submission and current/pending pair without storage locators');
+select is(pg_temp.review(4,'compare',6)->'versions','[]'::jsonb,'Approved-only owner has no comparison');
+select is((select count(*)::int from public.member_administration_events where reason_code='credential_comparison_viewed'),3,
+ 'Comparison reads are audited');
+select ok((select bool_and(pg_temp.review(i,cmd,target,school,n,n) is null)
+ from (values(1,1,1,61),(2,1,1,61),(3,1,1,61),(4,4,1,62),(7,1,1,61),(4,7,2,63),(4,7,1,63)) denied(i,target,school,n)
+ cross join (values('compare'),('locate'),('serve')) actions(cmd)),
+ 'Student, instructor, Admin, self, foreign school and forged school get neither metadata nor evidence');
+select ok(pg_temp.review(4,'compare',mfa=>false) is null and pg_temp.review(4,'serve',mfa=>false) is null
+ and pg_temp.review(4,'serve',version=>63) is null and pg_temp.review(4,'serve',version=>65) is null
+ and pg_temp.review(4,'serve',slot=>1) is null and pg_temp.review(4,'approve') is null,
+ 'MFA, exact pair, school, slot and read-only boundary');
+select is((select count(*)::int from credential_private.events),0,'Denials did not serve private evidence');
+select ok(pg_temp.review(4,'locate',version=>60)->>'key' like '%/'||pg_temp.id(60)||'.png'
+ and pg_temp.review(4,'serve')->>'key' like '%/'||pg_temp.id(61)||'.png'
+ and pg_temp.review(5,'serve',version=>65,pending=>65,slot=>1)->>'key' like '%/'||pg_temp.id(65)||'-back.png',
+ 'Exact approved, pending and second image bound to the pending comparison');
+select is((select count(*)::int from credential_private.events where event='evidence_served'
+ and (actor_id,version_id) in ((pg_temp.id(14),pg_temp.id(61)),(pg_temp.id(15),pg_temp.id(65)))),2,
+ 'Only release calls write attributable evidence access');
+
+savepoint review_change;
+update credential_private.versions set state='withdrawn',withdrawal_operation_id=gen_random_uuid() where id=pg_temp.id(61);
+select ok(pg_temp.review(4,'serve',version=>60) is null and pg_temp.review(4,'serve') is null,
+ 'Withdrawal invalidates both sides after lookup');
+rollback to review_change;
+delete from public.role_permissions where role_id=(select id from public.roles where code='head_of_training')
+ and permission_id=(select id from public.permissions where code='credential.school.read');
+select ok(pg_temp.review(4) is null and pg_temp.review(4,'serve') is null,'Revocation before release denies a new read');
+rollback to review_change;
+update public.organization_memberships set status='suspended' where id=pg_temp.id(24);
+select ok(pg_temp.review(4) is null and pg_temp.review(4,'serve') is null,'Suspended reviewer denied');
+rollback to review_change;
+create function pg_temp.expire_review() returns trigger language plpgsql as $$
+begin
+ update credential_private.session_windows set active_at=now()-interval '45 minutes' where session_id=pg_temp.id(44);
+ return new;
+end $$;
+create trigger expire_review after insert on credential_private.events for each row execute function pg_temp.expire_review();
+select ok(pg_temp.review(4,'serve') is null,'Session loss during access audit blocks release');
+select is((select count(*)::int from credential_private.events),2,'Session loss rolls back the event');
+rollback to comparison;
+
 delete from public.role_permissions where role_id=(select id from public.roles where code='student_pilot')
  and permission_id=(select id from public.permissions where code='portal.student.access');
 select is(pg_temp.call(1,'my_credentials',1)->>'decision','not_found','Revoked workspace permission blocks direct owner access');

@@ -1,80 +1,13 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import {
   authenticationEvidenceFromVerifiedToken,
   passwordAuthenticationIsPresent,
 } from '../_shared/authentication-evidence.ts';
 
-import {
-  attachment,
-  selectEvidence,
-  maxRequestBytes,
-  verifiedBytes,
-  stageEvidence,
-} from './files.ts';
-const scope = z.object({ organizationId: z.uuid(), membershipId: z.uuid() });
-const day = z.iso.date();
-const license = scope
-  .extend({
-    operationId: z.uuid(),
-    licenseType: z.enum(['SPL', 'PPL', 'CPL', 'ATPL']),
-    licenseNumber: z
-      .string()
-      .regex(/^[^\p{Cc}]+$/u)
-      .trim()
-      .min(1)
-      .max(80),
-    issueDate: day,
-    expiryDate: day.nullable(),
-    noExpiry: z.boolean(),
-    filename: attachment.shape.filename.optional(),
-    mime: z.literal('image/png').optional(),
-    file: z.string().optional(),
-    files: z.array(attachment).min(1).max(2).optional(),
-  })
-  .strict();
-const dated = license.omit({ licenseType: true, licenseNumber: true });
-const certificate = dated.extend({ category: z.enum(['medical', 'fi', 'gi']) });
-const ntc = dated.extend({ category: z.literal('ntc') });
-const elp = dated.extend({ category: z.literal('elp'), elpLevel: z.number().int().min(1).max(6) });
-const withdrawal = scope
-  .extend({
-    category: z.enum(['elp', 'ntc', 'medical', 'fi', 'gi']).optional(),
-    versionId: z.uuid(),
-    operationId: z.uuid(),
-  })
-  .strict();
-const input = z.union([
-  scope.extend({ action: z.literal('declare_ntc'), operationId: z.uuid() }).strict(),
-  scope.extend({ action: z.literal('declare_elp'), operationId: z.uuid() }).strict(),
-  scope.extend({ action: z.literal('status') }).strict(),
-  withdrawal.extend({ action: z.literal('withdraw') }),
-  withdrawal.extend({ action: z.literal('withdraw_outcome') }),
-  scope
-    .extend({
-      action: z.literal('evidence'),
-      versionId: z.uuid(),
-      slot: z.number().int().min(0).max(1).optional(),
-    })
-    .strict(),
-  scope
-    .extend({
-      action: z.literal('reconcile'),
-      category: z.enum(['elp', 'ntc', 'medical', 'fi', 'gi']).optional(),
-      operationId: z.uuid(),
-      expectedPendingId: z.uuid().optional(),
-    })
-    .strict(),
-  certificate.extend({ action: z.literal('submit') }),
-  certificate.extend({ action: z.literal('replace'), expectedPendingId: z.uuid() }),
-  license.extend({ action: z.literal('submit') }),
-  elp.extend({ action: z.literal('submit') }),
-  ntc.extend({ action: z.literal('submit') }),
-  ntc.extend({ action: z.literal('replace'), expectedPendingId: z.uuid() }),
-  elp.extend({ action: z.literal('replace'), expectedPendingId: z.uuid() }),
-  license.extend({ action: z.literal('replace'), expectedPendingId: z.uuid() }),
-]);
-type Submission = Extract<z.infer<typeof input>, { action: 'submit' | 'replace' }>;
+import { selectEvidence, maxRequestBytes, verifiedBytes, stageEvidence } from './files.ts';
+import { input, type Submission } from './input.ts';
+import { comparison } from './review.ts';
 function categoryFields(data: Submission) {
   if ('licenseType' in data)
     return { licenseType: data.licenseType, licenseNumber: data.licenseNumber };
@@ -96,7 +29,7 @@ export function passwordActor(token: string, userId: string) {
     p_mfa: evidence.assuranceLevel === 'aal2' && evidence.totpAuthenticatedAt !== null,
   };
 }
-function validDates(data: Pick<z.infer<typeof license>, 'issueDate' | 'expiryDate' | 'noExpiry'>) {
+function validDates(data: Pick<Submission, 'issueDate' | 'expiryDate' | 'noExpiry'>) {
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Manila',
     year: 'numeric',
@@ -149,6 +82,51 @@ const resultSchema = z
   })
   .passthrough()
   .nullable();
+function sameFormat(
+  a: NonNullable<z.infer<typeof resultSchema>>,
+  b: NonNullable<z.infer<typeof resultSchema>>,
+) {
+  return a.size === b.size && a.mime === b.mime;
+}
+function protectedCall(
+  server: SupabaseClient,
+  actor: NonNullable<ReturnType<typeof passwordActor>>,
+  data: z.infer<typeof input>,
+) {
+  return async (
+    action: string,
+    id: string | null,
+    details: Record<string, unknown> | null = null,
+  ) => {
+    if (data.action === 'compare' || data.action === 'review_evidence') {
+      const { error, data: result } = await server
+        .rpc('credential_review', {
+          ...actor,
+          p_school: data.organizationId,
+          p_member: data.membershipId,
+          p_action: action,
+          p_version: id,
+          p_pending: data.action === 'review_evidence' ? data.pendingId : null,
+          p_slot: data.action === 'review_evidence' ? data.slot : null,
+        })
+        .returns<unknown>();
+      if (error) throw new Error('Review unavailable.');
+      return resultSchema.parse(result);
+    }
+    const { error, data: result } = await server
+      .rpc('credential_owner_submission', {
+        ...actor,
+        p_school: data.organizationId,
+        p_member: data.membershipId,
+        p_action: action,
+        p_version: id,
+        p_details: details,
+      })
+      .returns<unknown>();
+    if (error) throw new Error('Protected operation unavailable.');
+    return resultSchema.parse(result);
+  };
+}
 type Config = {
   supabaseUrl: string;
   supabasePublishableKey: string;
@@ -210,25 +188,10 @@ export function credentialOwnerHandler(config: Config) {
         if (!(await guard(true))) throw new Error('Audit unavailable.');
         return reply(403);
       };
-      const call = async (
-        action: string,
-        id: string | null,
-        details: Record<string, unknown> | null = null,
-      ) => {
-        const { error, data: result } = await server
-          .rpc('credential_owner_submission', {
-            ...actor,
-            p_school: data.organizationId,
-            p_member: data.membershipId,
-            p_action: action,
-            p_version: id,
-            p_details: details,
-          })
-          .returns<unknown>();
-        if (error) throw new Error('Protected operation unavailable.');
-        return resultSchema.parse(result);
-      };
-      async function serveEvidence(data: Extract<z.infer<typeof input>, { action: 'evidence' }>) {
+      const call = protectedCall(server, actor, data);
+      async function serveEvidence(
+        data: Extract<z.infer<typeof input>, { action: 'evidence' | 'review_evidence' }>,
+      ) {
         const selection = data.slot === undefined ? null : { slot: data.slot };
         const result = await call('locate', data.versionId, selection);
         if (!result?.key) return await denied();
@@ -238,9 +201,14 @@ export function credentialOwnerHandler(config: Config) {
         if (!bytes) return reply(503);
         const mime = result.mime ?? 'image/png';
         const verifiedActor = await verify();
-        if (!verifiedActor) return await denied();
+        if (!verifiedActor?.p_mfa) return await denied();
         const served = await call('serve', data.versionId, selection);
-        if (served?.key !== result.key || served.digest !== result.digest || !served.validUntil)
+        if (
+          served?.key !== result.key ||
+          served.digest !== result.digest ||
+          !sameFormat(served, result) ||
+          !served.validUntil
+        )
           return await denied();
         const until = Date.parse(served.validUntil);
         if (!(Date.now() < until && until <= verifiedActor.p_token_exp * 1000))
@@ -297,12 +265,33 @@ export function credentialOwnerHandler(config: Config) {
         if (result.conflict) return reply(409);
         return result[key] === 'not_yet_obtained' ? reply(200, { [key]: result[key] }) : reply(503);
       }
+      const review = async () => {
+        if (!actor.p_mfa) return denied();
+        if (data.action === 'compare') {
+          const result = await call('compare', null);
+          if (!result) return await denied();
+          const view = comparison.parse(result);
+          const until = Date.parse(view.validUntil);
+          if (
+            view.organizationId !== data.organizationId ||
+            view.membershipId !== data.membershipId ||
+            !(Date.now() < until && until <= actor.p_token_exp * 1000)
+          )
+            return await denied();
+          return reply(200, view);
+        }
+        if (data.action === 'review_evidence') return await serveEvidence(data);
+
+        return reply(400);
+      };
+      if (data.action === 'compare' || data.action === 'review_evidence') return await review();
       const dispatch = async () => {
         if (data.action === 'status') {
           const result = await call('status', null);
           return result ? reply(200, result) : await denied();
         }
         if (!actor.p_mfa) return await denied();
+
         if (data.action === 'declare_elp' || data.action === 'declare_ntc')
           return declare(data.action, data.operationId);
         if (data.action === 'withdraw' || data.action === 'withdraw_outcome') {

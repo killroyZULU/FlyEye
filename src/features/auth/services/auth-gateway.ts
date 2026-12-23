@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { createOwnerGateway } from '../../credentials';
+import { createOwnerGateway, createReviewGateway } from '../../credentials';
 
 import type { AuthGateway, MfaAssurance } from './auth-gateway-contract';
 import { AuthGatewayError, asGatewayError, responseStatus } from './auth-gateway-errors';
@@ -44,6 +44,7 @@ function supportedAssuranceLevel(level: string | null): 'aal1' | 'aal2' | null {
 }
 
 export class SupabaseAuthGateway implements AuthGateway {
+  readonly credentialReview?: import('../../credentials').ReviewGateway;
   readonly credentialOwner?: import('../../credentials').OwnerGateway;
   private readonly memberMfa: MemberMfaGateway;
   private readonly adminOnboarding: AdminOnboardingGateway;
@@ -59,6 +60,9 @@ export class SupabaseAuthGateway implements AuthGateway {
       /^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(import.meta.env.VITE_SUPABASE_URL ?? '')
     ) {
       this.credentialOwner = createOwnerGateway(client);
+    }
+    if (/^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(import.meta.env.VITE_SUPABASE_URL ?? '')) {
+      this.credentialReview = createReviewGateway(client);
     }
     this.memberMfa = new MemberMfaGateway(client);
     this.adminOnboarding = new AdminOnboardingGateway(client);

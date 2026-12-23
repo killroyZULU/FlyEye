@@ -8,6 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 
 import { createClient } from '@supabase/supabase-js';
 
+import { fixtureConnectionOptions } from './lib/provider-transport-diagnostics.mjs';
 import { fetchLocalEdge } from './lib/local-edge-request.mjs';
 import { stopLocalEdge, waitForLocalEdgeWorker } from './lib/local-edge-lifecycle.mjs';
 import { createFixtureDiagnostics } from './lib/fixture-diagnostics.mjs';
@@ -69,9 +70,14 @@ let temporaryDirectory;
 const server = createClient(apiUrl, serviceRoleKey, {
   auth: { autoRefreshToken: false, persistSession: false },
   global: {
-    fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(30_000) }),
+    fetch: (url, init) => fixtureFetch(url, { ...init, signal: AbortSignal.timeout(30_000) }),
   },
 });
+
+// Keep setup sockets out of the shared Node pool before the first list POST.
+function fixtureFetch(input, init = {}) {
+  return fetch(input, fixtureConnectionOptions(input, init, apiUrl));
+}
 
 function psql(sql) {
   const result = spawnSync(
@@ -98,6 +104,7 @@ function psql(sql) {
 function browserClient() {
   return createClient(apiUrl, publishableKey, {
     auth: { autoRefreshToken: false, detectSessionInUrl: false, persistSession: false },
+    global: { fetch: fixtureFetch },
   });
 }
 
@@ -315,7 +322,7 @@ try {
     `${apiUrl}/functions/v1/member-invitations`,
     origin,
     edgeProcess,
-    { apikey: publishableKey, authorization: `Bearer ${serviceRoleKey}` },
+    { apikey: publishableKey, authorization: `Bearer ${serviceRoleKey}`, connection: 'close' },
     'member_invitation',
   );
 

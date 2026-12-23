@@ -154,7 +154,7 @@ function enterStage(diagnosticStage, description) {
 function boundedFetch(input, init = {}, timeoutMs = requestTimeoutMs) {
   const since = new Date().toISOString();
   const options =
-    challengeMode || uncertaintyMode || currentMode
+    challengeMode || uncertaintyMode || currentMode || churnMode
       ? fixtureConnectionOptions(input, init, apiUrl)
       : init;
   const operation = () =>

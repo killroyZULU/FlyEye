@@ -1,3 +1,9 @@
+import {
+  reviewerOptions,
+  reviewMember,
+  mockReview,
+  checkReview,
+} from './lib/credential-review-browser.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { on } from 'node:events';
@@ -27,7 +33,8 @@ const projectEnvironment = {
   VITE_SUPABASE_PUBLISHABLE_KEY: 'test-publishable-key',
 };
 
-const demo = process.argv.includes('--demo');
+const reviewerDemo = process.argv.includes('--reviewer-demo');
+const demo = reviewerDemo || process.argv.includes('--demo');
 if (demo) {
   if (process.env.CI || process.argv.length !== 3)
     throw new Error('Run the local demo on its own outside CI.');
@@ -155,6 +162,7 @@ async function waitForServer() {
 }
 
 async function mockSupabase(page, options = {}) {
+  if (options.reviewer) await mockReview(page, studentContext.organizationIds[0]);
   let aircraftRecord;
   let documentCreated = false;
   await page.route('**/auth/v1/token?grant_type=password', async (route) => {
@@ -324,7 +332,7 @@ async function mockSupabase(page, options = {}) {
         organizationId,
         correlationId,
         hasMore: false,
-        members: [],
+        members: options.reviewer ? [reviewMember] : [],
       },
       get_profile: { decision: 'found', profile: ownProfile, correlationId },
       update_profile: { decision: 'updated', profile: ownProfile, correlationId },
@@ -713,6 +721,8 @@ async function runScenario(browser, viewport, scenario) {
       );
       assert.equal(await page.getByText(/does not change your role/i).count(), 1);
       assert.equal(await page.getByRole('button', { name: 'Begin secure setup' }).count(), 1);
+    } else if (scenario.name === 'credential-review') {
+      await checkReview(page);
     } else if (scenario.name === 'credential-owner' || scenario.name === 'credential-personnel') {
       const owner = scenario.name === 'credential-owner';
       const title = owner ? 'My Credentials' : 'Personnel Credentials';
@@ -809,6 +819,7 @@ function credentialContext(base, permissions) {
   };
 }
 const scenarios = [
+  { name: 'credential-review', options: reviewerOptions(studentContext) },
   {
     name: 'credential-owner',
     options: { context: credentialContext(studentContext, ['credential.own.read']) },
@@ -856,7 +867,9 @@ const viewports = [
 ];
 
 async function showDemo(browser) {
-  const owner = scenarios.find((scenario) => scenario.name === 'credential-owner');
+  const selected = scenarios.find(
+    (scenario) => scenario.name === (reviewerDemo ? 'credential-review' : 'credential-owner'),
+  );
   const page = await browser.newPage({ serviceWorkers: 'block' });
   // Page fixtures handle synthetic requests first. Block unmatched API calls.
   await page.context().route('**/*', (route) => {
@@ -865,11 +878,15 @@ async function showDemo(browser) {
       ? route.continue()
       : route.abort();
   });
-  await mockSupabase(page, owner.options);
+  await mockSupabase(page, selected.options);
   await page.goto(browserOrigin);
   await fillLogin(page);
   console.log(`Ready at ${browserOrigin} in the opened window only. Synthetic login filled.`);
-  console.log('Sign in securely → My Credentials. Close the demo tab to stop.');
+  console.log(
+    reviewerDemo
+      ? 'Sign in securely → Personnel Credentials → Compare submissions. Close the demo tab to stop.'
+      : 'Sign in securely → My Credentials. Close the demo tab to stop.',
+  );
   await page.waitForEvent('close', { timeout: 0 });
 }
 
